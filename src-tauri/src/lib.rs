@@ -276,10 +276,13 @@ fn set_theme(
 fn set_language(
     app: AppHandle,
     state: tauri::State<'_, ManagedState>,
+    dl: tauri::State<'_, DeadlinesStore>,
     language: lang::Language,
 ) -> Result<(), String> {
     state.data.lock().expect("state mutex poisoned").language = language;
     lang::set(language);
+    hotkey::relocalize_error(&state);
+    *dl.last_error.lock().expect("deadlines error poisoned") = None;
     state.save_now()?;
     tray::sync_language(&app);
     window::emit_state(&app);

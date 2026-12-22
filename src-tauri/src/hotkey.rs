@@ -108,6 +108,24 @@ pub fn update_hotkey(app: &AppHandle, raw: &str) -> Result<String, String> {
     Ok(normalized)
 }
 
+pub fn relocalize_error(state: &ManagedState) {
+    let mut err_guard = state.hotkey_error.lock().expect("hotkey error poisoned");
+    if err_guard.is_none() {
+        return;
+    }
+    let raw = state.data.lock().expect("state mutex poisoned").hotkey.clone();
+    *err_guard = Some(match parse_shortcut(&raw) {
+        Err(msg) => msg,
+        Ok(_) => format!(
+            "{raw} {}",
+            crate::lang::tr(
+                "đang bị app khác dùng. Đổi phím khác trong Cài đặt.",
+                "is taken by another app. Pick another one in Settings."
+            )
+        ),
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

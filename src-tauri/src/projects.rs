@@ -173,7 +173,7 @@ pub fn enrich_project(entry: &ProjectEntry) -> ProjectView {
 fn run_git(dir: &Path, args: &[&str]) -> Option<String> {
     let dir_str = dir.to_string_lossy();
     let mut cmd = Command::new("git");
-    cmd.args(["-C", dir_str.as_ref()])
+    cmd.args(["-c", "core.fsmonitor=false", "-C", dir_str.as_ref()])
         .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::null());

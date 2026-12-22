@@ -349,6 +349,7 @@ export function App() {
   const handleLanguageChange = useCallback(async (next: Language) => {
     setHotkeyFeedback(null);
     setCanvasFeedback(null);
+    setProjectError(null);
     try {
       await invoke("set_language", { language: next });
     } catch {
