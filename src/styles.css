@@ -52,6 +52,27 @@
   --pill-soft: #9fb4e8;
   --pill-ring: rgba(143, 176, 255, 0.28);
   --surface-input: oklch(from var(--bg) calc(l + 0.06) c h);
+
+  /* HeroScene layered lapis/cyan/aqua tokens */
+  --sky-ray: #9ff7ee;
+  --sky-horizon: #4ca3f0;
+  --ring-sky: #9df3ea;
+  --island-top: #74c9f8;
+  --island-rim: #bffbf4;
+  --island-mid: #284fb8;
+  --island-shade: #1a358c;
+  --island-dark: #102263;
+  --gem-hi: #a4f6ed;
+  --gem-light: #62b4f7;
+  --gem-lit-side: #3a6fe0;
+  --gem-mid: #2b55d4;
+  --gem-deep: #24479f;
+  --gem-dark: #1d3a9c;
+  --gem-abyss: #13286e;
+  --gem-edge: #e2fcff;
+  --star-color: #dff9ff;
+  --mote-color: #8cefe3;
+  --hero-scrim: rgba(9, 17, 50, 0.36);
 }
 
 [data-theme="light"] {
@@ -99,6 +120,27 @@
   --pill-soft: #435796;
   --pill-ring: rgba(43, 85, 212, 0.26);
   --surface-input: oklch(from var(--bg) calc(l + 0.03) c h);
+
+  /* HeroScene light mode tokens (same hue band, crisp daytime cel look) */
+  --sky-ray: #ffffff;
+  --sky-horizon: #5eaee8;
+  --ring-sky: #2b55d4;
+  --island-top: #f2f8ff;
+  --island-rim: #a6f2e8;
+  --island-mid: #4a7ae0;
+  --island-shade: #2b55d4;
+  --island-dark: #1d3a9c;
+  --gem-hi: #c4fbf4;
+  --gem-light: #7cc4fa;
+  --gem-lit-side: #477ee6;
+  --gem-mid: #2f5ed4;
+  --gem-deep: #24479f;
+  --gem-dark: #1b3896;
+  --gem-abyss: #142970;
+  --gem-edge: #f3feff;
+  --star-color: #2b55d4;
+  --mote-color: #0e7c86;
+  --hero-scrim: rgba(219, 233, 255, 0.56);
 }
 
 * {
@@ -207,7 +249,24 @@ input:focus-visible {
   flex: none;
   overflow: clip;
   color: var(--hero);
+  --px: 0;
+  --py: 0;
   background: linear-gradient(176deg, var(--sky1) 8%, var(--sky2) 54%, var(--sky3) 100%);
+}
+
+/* Gentle left-side contrast scrim so hero text stays crisp on every sky frame */
+.hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    var(--hero-scrim) 0%,
+    var(--hero-scrim) 36%,
+    transparent 64%
+  );
+  z-index: 0;
 }
 
 .hero-scene {
@@ -216,6 +275,45 @@ input:focus-visible {
   width: 100%;
   height: 100%;
   pointer-events: none;
+}
+
+.layer-sky,
+.layer-far,
+.layer-citadel,
+.layer-shards,
+.layer-near,
+.layer-motes {
+  transition: transform 220ms ease-out;
+  will-change: transform;
+}
+
+.layer-sky {
+  transform: translate3d(calc(var(--px) * -1.5px), calc(var(--py) * -1px), 0);
+}
+
+.layer-far {
+  transform: translate3d(calc(var(--px) * -3px), calc(var(--py) * -2px), 0);
+}
+
+.layer-citadel {
+  transform: translate3d(calc(var(--px) * -5.5px), calc(var(--py) * -3.5px), 0);
+}
+
+.layer-shards {
+  transform: translate3d(calc(var(--px) * -9px), calc(var(--py) * -5.5px), 0);
+}
+
+.layer-near {
+  transform: translate3d(calc(var(--px) * -10px), calc(var(--py) * -3px), 0);
+}
+
+.layer-motes {
+  transform: translate3d(calc(var(--px) * -12px), calc(var(--py) * -7px), 0);
+}
+
+.hero-scene.is-paused *,
+.hero-scene.is-paused {
+  animation-play-state: paused !important;
 }
 
 .bar {
@@ -774,6 +872,19 @@ section {
   color: var(--soft);
 }
 
+.q-card.low.is-stale .q-val.is-num {
+  color: var(--urgent);
+}
+
+.widget[data-size="small"] .layer-citadel > g {
+  transform: translate(0, 26px) scale(0.76);
+}
+
+.widget[data-size="small"] .layer-shards {
+  transform: translate3d(calc(var(--px) * -6px), calc(var(--py) * -4px + 14px), 0) scale(0.84);
+  transform-origin: 284px 140px;
+}
+
 .mini-icon-btn {
   width: 22px;
   height: 22px;
@@ -1272,9 +1383,13 @@ section {
   background: var(--icon-active);
 }
 
-/* Sky motion uses transform, opacity and stroke offset only */
+/* Sky motion uses transform and opacity only */
 .cloud {
-  animation: drift 48s linear infinite;
+  animation: drift 58s linear infinite;
+}
+
+.cloud-mid {
+  animation-duration: 42s;
 }
 
 .cloud-near {
@@ -1283,12 +1398,35 @@ section {
 
 @keyframes drift {
   to {
-    transform: translateX(-360px);
+    transform: translate3d(-360px, 0, 0);
+  }
+}
+
+.halo-spin {
+  animation: haloSpin 48s linear infinite;
+}
+
+@keyframes haloSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.float-island {
+  animation: islandFloat 7.5s ease-in-out infinite alternate;
+}
+
+@keyframes islandFloat {
+  from {
+    transform: translate3d(0, -3px, 0);
+  }
+  to {
+    transform: translate3d(0, 4px, 0);
   }
 }
 
 .float {
-  animation: float 6s ease-in-out infinite alternate;
+  animation: float 5.6s ease-in-out infinite alternate;
 }
 
 .float-b {
@@ -1301,12 +1439,17 @@ section {
   animation-delay: -3s;
 }
 
+.float-d {
+  animation-duration: 3.8s;
+  animation-delay: -0.9s;
+}
+
 @keyframes float {
   from {
-    transform: translateY(-4px);
+    transform: translate3d(0, -4px, 0);
   }
   to {
-    transform: translateY(5px);
+    transform: translate3d(0, 5px, 0);
   }
 }
 
@@ -1335,45 +1478,99 @@ section {
   }
 }
 
+.mote {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: moteRise 6.4s ease-in-out infinite;
+  opacity: 0;
+}
+
+.mote-b {
+  animation-duration: 7.2s;
+  animation-delay: -2.1s;
+}
+
+.mote-c {
+  animation-duration: 5.8s;
+  animation-delay: -3.7s;
+}
+
+.mote-d {
+  animation-duration: 6.9s;
+  animation-delay: -1.2s;
+}
+
+@keyframes moteRise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.7);
+  }
+  35% {
+    opacity: 0.85;
+  }
+  80% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(4px, -28px, 0) scale(1);
+  }
+}
+
 .glint {
-  fill: #ffffff;
-  opacity: 0.5;
-  animation: glint 5.5s ease-in-out infinite;
+  opacity: 0.42;
+  animation: glint 6.5s ease-in-out infinite;
 }
 
 @keyframes glint {
   0%,
-  65% {
-    transform: translateX(0);
+  68% {
+    transform: translate3d(0, 0, 0);
   }
-  90%,
+  92%,
   100% {
-    transform: translateX(260px);
+    transform: translate3d(150px, 0, 0);
   }
 }
 
-.shoot {
-  fill: none;
-  stroke: #dff9ff;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-dasharray: 18 120;
-  stroke-dashoffset: 18;
-  animation: shoot 9s ease-in infinite;
+.shoot-wrap {
+  transform: translate3d(194px, 14px, 0);
+  opacity: 0;
+  animation: shootMove 9.5s ease-in infinite;
 }
 
-@keyframes shoot {
+.shoot-line {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+@keyframes shootMove {
   0%,
   82% {
-    stroke-dashoffset: 18;
+    opacity: 0;
+    transform: translate3d(182px, 10px, 0);
+  }
+  85% {
+    opacity: 0.9;
   }
   94%,
   100% {
-    stroke-dashoffset: -60;
+    opacity: 0;
+    transform: translate3d(262px, 44px, 0);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .layer-sky,
+  .layer-far,
+  .layer-citadel,
+  .layer-shards,
+  .layer-near,
+  .layer-motes {
+    transform: none !important;
+    transition: none !important;
+  }
   * {
     transition: none !important;
     animation: none !important;

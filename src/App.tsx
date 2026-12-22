@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -333,6 +333,53 @@ export function App() {
   const [refreshingQuotas, setRefreshingQuotas] = useState(false);
   const [view, setView] = useState<"home" | "settings">("home");
   const [confirmQuit, setConfirmQuit] = useState(false);
+  const [scenePaused, setScenePaused] = useState(() =>
+    typeof document !== "undefined" ? document.hidden : false
+  );
+  const heroRef = useRef<HTMLElement | null>(null);
+  const parallaxRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const onVisibility = () => setScenePaused(document.hidden);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (parallaxRafRef.current !== null) {
+        window.cancelAnimationFrame(parallaxRafRef.current);
+      }
+    };
+  }, []);
+
+  const handleHeroPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLElement>) => {
+      const el = heroRef.current;
+      if (!el || scenePaused) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+      const px = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width) * 2 - 1));
+      const py = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / rect.height) * 2 - 1));
+      if (parallaxRafRef.current !== null) {
+        window.cancelAnimationFrame(parallaxRafRef.current);
+      }
+      parallaxRafRef.current = window.requestAnimationFrame(() => {
+        el.style.setProperty("--px", px.toFixed(3));
+        el.style.setProperty("--py", py.toFixed(3));
+        parallaxRafRef.current = null;
+      });
+    },
+    [scenePaused]
+  );
+
+  const handleHeroPointerLeave = useCallback(() => {
+    const el = heroRef.current;
+    if (!el) return;
+    if (parallaxRafRef.current !== null) {
+      window.cancelAnimationFrame(parallaxRafRef.current);
+      parallaxRafRef.current = null;
+    }
+    el.style.setProperty("--px", "0");
+    el.style.setProperty("--py", "0");
+  }, []);
   const [showDone, setShowDone] = useState(false);
   const [nowDate, setNowDate] = useState(() => new Date());
   const [hotkeyFeedback, setHotkeyFeedback] = useState<{
@@ -901,8 +948,14 @@ export function App() {
         data-theme={snapshot.theme}
         data-size={snapshot.widgetSize}
       >
-        <header className="hero" data-tauri-drag-region>
-          <HeroScene />
+        <header
+          ref={heroRef}
+          className="hero"
+          data-tauri-drag-region
+          onPointerMove={handleHeroPointerMove}
+          onPointerLeave={handleHeroPointerLeave}
+        >
+          <HeroScene paused={scenePaused} />
           <div className="bar" data-tauri-drag-region>
             <div className="bar-brand">
               <CielLogo size={20} />
@@ -1467,7 +1520,6 @@ export function App() {
                 >
                   <div className="q-top">
                     <span className="q-name">{QUOTA_LABELS[provider]}</span>
-                    {info.stale && <span className="q-stale">{t.staleBadge}</span>}
                     <span className="seg" aria-hidden="true">
                       {Array.from({ length: 16 }, (_, i) => (
                         <i key={i} className={i < filled ? "on" : ""} />
@@ -1481,6 +1533,7 @@ export function App() {
                   </div>
                   {info.remaining !== null ? (
                     <div className="q-sub">
+                      {info.stale && <span className="q-stale">{t.staleBadge}</span>}
                       {info.resetClock && (
                         <span className="q-reset-clock">{t.resetAt(info.resetClock)}</span>
                       )}
@@ -1489,9 +1542,12 @@ export function App() {
                       )}
                     </div>
                   ) : (
-                    info.emptyText !== t.none && (
+                    (info.emptyText !== t.none || info.stale) && (
                       <div className="q-sub">
-                        <span className="q-empty-msg">{info.emptyText}</span>
+                        {info.stale && <span className="q-stale">{t.staleBadge}</span>}
+                        {info.emptyText !== t.none && (
+                          <span className="q-empty-msg">{info.emptyText}</span>
+                        )}
                       </div>
                     )
                   )}
