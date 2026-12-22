@@ -1,0 +1,16 @@
+{
+  "name": "ciel-widget",
+  "private": true,
+  "type": "module",
+  "description": "Ciel desktop widget probes and app",
+  "scripts": {
+    "probe:ics": "node probes/ics.mjs",
+    "probe:claude": "node probes/claude.mjs",
+    "probe:codex": "node probes/codex.mjs",
+    "probe:antigravity": "node probes/antigravity.mjs",
+    "probe:all": "node probes/run-all.mjs"
+  },
+  "dependencies": {
+    "node-ical": "^0.27.7"
+  }
+}

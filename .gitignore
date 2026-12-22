@@ -1,0 +1,9 @@
+node_modules/
+.design-refs/
+probes/out/
+dist/
+src-tauri/target/
+*.local
+*.ics
+.env
+.env.*
