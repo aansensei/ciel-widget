@@ -1,0 +1,264 @@
+use serde::{Deserialize, Serialize};
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+
+pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Space";
+pub const STATE_FILE_NAME: &str = "state.json";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeMode {
+    Dark,
+    Light,
+}
+
+impl Default for ThemeMode {
+    fn default() -> Self {
+        Self::Dark
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowPos {
+    pub x: i32,
+    pub y: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppState {
+    pub version: u32,
+    pub theme: ThemeMode,
+    pub pinned: bool,
+    pub collapsed: bool,
+    pub hotkey: String,
+    pub position: Option<WindowPos>,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            theme: ThemeMode::Dark,
+            pinned: false,
+            collapsed: false,
+            hotkey: DEFAULT_HOTKEY.to_string(),
+            position: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSnapshot {
+    pub theme: ThemeMode,
+    pub pinned: bool,
+    pub collapsed: bool,
+    pub hotkey: String,
+    pub hotkey_error: Option<String>,
+    pub autostart: bool,
+    pub position: Option<WindowPos>,
+}
+
+pub struct ManagedState {
+    pub data: Mutex<AppState>,
+    pub hotkey_error: Mutex<Option<String>>,
+    pub state_path: PathBuf,
+    pub save_gen: AtomicU64,
+}
+
+impl ManagedState {
+    pub fn new(state_path: PathBuf, initial: AppState) -> Self {
+        Self {
+            data: Mutex::new(initial),
+            hotkey_error: Mutex::new(None),
+            state_path,
+            save_gen: AtomicU64::new(0),
+        }
+    }
+
+    pub fn snapshot(&self, autostart: bool) -> AppSnapshot {
+        let state = self.data.lock().expect("state mutex poisoned").clone();
+        let hotkey_error = self
+            .hotkey_error
+            .lock()
+            .expect("hotkey error mutex poisoned")
+            .clone();
+        AppSnapshot {
+            theme: state.theme,
+            pinned: state.pinned,
+            collapsed: state.collapsed,
+            hotkey: state.hotkey,
+            hotkey_error,
+            autostart,
+            position: state.position,
+        }
+    }
+
+    pub fn save_now(&self) -> Result<(), String> {
+        let snapshot = self.data.lock().expect("state mutex poisoned").clone();
+        save_state_atomic(&self.state_path, &snapshot)
+    }
+
+    pub fn next_save_gen(&self) -> u64 {
+        self.save_gen.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    pub fn current_save_gen(&self) -> u64 {
+        self.save_gen.load(Ordering::SeqCst)
+    }
+}
+
+pub fn load_state(path: &Path) -> AppState {
+    let raw = match fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(_) => return AppState::default(),
+    };
+    match serde_json::from_str::<AppState>(&raw) {
+        Ok(mut state) => {
+            if state.hotkey.trim().is_empty() {
+                state.hotkey = DEFAULT_HOTKEY.to_string();
+            }
+            if state.version == 0 {
+                state.version = 1;
+            }
+            state
+        }
+        Err(_) => AppState::default(),
+    }
+}
+
+pub fn save_state_atomic(path: &Path, state: &AppState) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("Không tạo được thư mục dữ liệu: {e}"))?;
+    }
+
+    let payload = serde_json::to_vec_pretty(state)
+        .map_err(|e| format!("Không mã hóa được dữ liệu: {e}"))?;
+
+    let tmp_path = temp_path_for(path);
+    {
+        let mut file = File::create(&tmp_path)
+            .map_err(|e| format!("Không tạo được file tạm: {e}"))?;
+        file.write_all(&payload)
+            .map_err(|e| format!("Không ghi được file tạm: {e}"))?;
+        file.sync_all()
+            .map_err(|e| format!("Không đồng bộ được file tạm: {e}"))?;
+    }
+
+    fs::rename(&tmp_path, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp_path);
+        format!("Không lưu được file dữ liệu: {e}")
+    })
+}
+
+fn temp_path_for(path: &Path) -> PathBuf {
+    let mut name = path
+        .file_name()
+        .map(|s| s.to_os_string())
+        .unwrap_or_default();
+    name.push(".tmp");
+    path.with_file_name(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn test_dir(name: &str) -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock error")
+            .as_nanos();
+        std::env::temp_dir().join(format!("ciel_store_test_{name}_{stamp}"))
+    }
+
+    #[test]
+    fn round_trip_atomic_save_and_load() {
+        let dir = test_dir("roundtrip");
+        let path = dir.join(STATE_FILE_NAME);
+
+        let expected = AppState {
+            version: 1,
+            theme: ThemeMode::Light,
+            pinned: true,
+            collapsed: true,
+            hotkey: "Ctrl+Shift+C".to_string(),
+            position: Some(WindowPos { x: 120, y: 240 }),
+        };
+
+        save_state_atomic(&path, &expected).expect("save should succeed");
+        assert!(!temp_path_for(&path).exists(), "temp file should be renamed away");
+
+        let loaded = load_state(&path);
+        assert_eq!(loaded.theme, ThemeMode::Light);
+        assert!(loaded.pinned);
+        assert!(loaded.collapsed);
+        assert_eq!(loaded.hotkey, "Ctrl+Shift+C");
+        assert_eq!(loaded.position, Some(WindowPos { x: 120, y: 240 }));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn overwrite_existing_state_file() {
+        let dir = test_dir("overwrite");
+        let path = dir.join(STATE_FILE_NAME);
+
+        let first = AppState {
+            pinned: false,
+            position: Some(WindowPos { x: 10, y: 20 }),
+            ..AppState::default()
+        };
+        let second = AppState {
+            pinned: true,
+            position: Some(WindowPos { x: 300, y: 400 }),
+            ..AppState::default()
+        };
+
+        save_state_atomic(&path, &first).expect("first save");
+        save_state_atomic(&path, &second).expect("second save");
+
+        let loaded = load_state(&path);
+        assert!(loaded.pinned);
+        assert_eq!(loaded.position, Some(WindowPos { x: 300, y: 400 }));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn corrupted_file_falls_back_to_default() {
+        let dir = test_dir("corrupt");
+        fs::create_dir_all(&dir).expect("mkdir");
+        let path = dir.join(STATE_FILE_NAME);
+        fs::write(&path, "{not valid json").expect("write corrupt");
+
+        let loaded = load_state(&path);
+        assert_eq!(loaded.theme, ThemeMode::Dark);
+        assert_eq!(loaded.hotkey, DEFAULT_HOTKEY);
+        assert!(!loaded.pinned);
+        assert!(loaded.position.is_none());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn partial_json_keeps_defaults_and_non_empty_hotkey() {
+        let dir = test_dir("partial");
+        fs::create_dir_all(&dir).expect("mkdir");
+        let path = dir.join(STATE_FILE_NAME);
+        fs::write(&path, r#"{"hotkey": "   ", "pinned": true}"#).expect("write partial");
+
+        let loaded = load_state(&path);
+        assert!(loaded.pinned);
+        assert_eq!(loaded.hotkey, DEFAULT_HOTKEY);
+        assert_eq!(loaded.theme, ThemeMode::Dark);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
