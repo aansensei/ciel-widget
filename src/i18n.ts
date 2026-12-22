@@ -21,6 +21,11 @@ const vi = {
   remaining: (label: string, percent: number) => `${label}: còn ${percent}%`,
   updatedAt: (time: string) => `cập nhật ${time}`,
   staleData: "số liệu cũ (>30 phút)",
+  staleBadge: "cũ",
+  resetSoon: "reset",
+  shortMin: (n: number) => `${n}p`,
+  shortHour: (n: number) => `${n}g`,
+  shortDay: (n: number) => `${n}n`,
 
   uncommitted: (n: number) => `${n} file chưa commit`,
   cleanRepo: "Repo sạch",
@@ -129,6 +134,11 @@ const en: Strings = {
   remaining: (label, percent) => `${label}: ${percent}% left`,
   updatedAt: (time) => `updated ${time}`,
   staleData: "stale (>30 minutes)",
+  staleBadge: "stale",
+  resetSoon: "soon",
+  shortMin: (n) => `${n}m`,
+  shortHour: (n) => `${n}h`,
+  shortDay: (n) => `${n}d`,
 
   uncommitted: (n) => `${n} uncommitted files`,
   cleanRepo: "Clean repo",

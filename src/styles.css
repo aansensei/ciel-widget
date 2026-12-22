@@ -574,11 +574,44 @@ section {
 
 .q {
   display: grid;
-  grid-template-columns: 80px 1fr 56px;
+  grid-template-columns: 70px 1fr auto;
   align-items: center;
-  gap: 10px;
-  height: 23px;
-  font-size: 12.5px;
+  gap: 8px;
+  height: 24px;
+  font-size: 12px;
+}
+
+.q-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.q-right {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 5px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.q-meta {
+  font-size: 10.5px;
+  color: var(--soft);
+  font-weight: 500;
+}
+
+.q-stale {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--soft);
+  background: var(--empty);
+  padding: 0 4px;
+  border-radius: 4px;
+  line-height: 14px;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
 }
 
 .seg {
@@ -603,11 +636,12 @@ section {
   text-align: right;
   color: var(--soft);
   font-variant-numeric: tabular-nums;
+  min-width: 32px;
 }
 
 .q-val.is-num {
   font-family: var(--font-num);
-  font-size: 15px;
+  font-size: 14.5px;
   color: var(--text);
 }
 
@@ -619,8 +653,12 @@ section {
   background: var(--urgent);
 }
 
-.q.is-stale {
-  opacity: 0.65;
+.q.is-stale .seg i.on {
+  opacity: 0.55;
+}
+
+.q.is-stale .q-val.is-num {
+  color: var(--soft);
 }
 
 .quota-head {

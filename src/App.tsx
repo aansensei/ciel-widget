@@ -119,8 +119,31 @@ function formatResetTime(ts: number | null): string {
   return `reset ${hh}:${mm} ${dd}/${mo}`;
 }
 
-function summarizeQuota(quota: Quota | undefined, language: Language): {
+function formatResetCountdown(
+  resetsAt: number | null,
+  nowSecs: number,
+  t: Strings
+): string {
+  if (!resetsAt) return "";
+  const diff = resetsAt - nowSecs;
+  if (diff <= 0) return t.resetSoon;
+  if (diff < 3600) {
+    return t.shortMin(Math.max(1, Math.ceil(diff / 60)));
+  }
+  if (diff < 24 * 3600) {
+    return t.shortHour(Math.max(1, Math.round(diff / 3600)));
+  }
+  return t.shortDay(Math.max(1, Math.round(diff / (24 * 3600))));
+}
+
+function summarizeQuota(
+  quota: Quota | undefined,
+  language: Language,
+  nowSecs: number
+): {
   remaining: number | null;
+  windowName: string;
+  resetIn: string;
   low: boolean;
   stale: boolean;
   tooltip: string;
@@ -133,7 +156,14 @@ function summarizeQuota(quota: Quota | undefined, language: Language): {
         : quota?.status === "not_logged_in"
           ? t.notLoggedIn
           : t.noData;
-    return { remaining: null, low: false, stale: false, tooltip: statusText };
+    return {
+      remaining: null,
+      windowName: "",
+      resetIn: "",
+      low: false,
+      stale: false,
+      tooltip: statusText,
+    };
   }
 
   const parts = quota.windows.map((w) => {
@@ -142,10 +172,21 @@ function summarizeQuota(quota: Quota | undefined, language: Language): {
     const line = t.remaining(windowLabel(w.label, language), Math.round(rem));
     return reset ? `${line} (${reset})` : line;
   });
-  const bottleneck = quota.windows.reduce((min, w) => {
+
+  // Pick the bottleneck window (lowest remaining %, tie-breaking by soonest reset).
+  let bottleneckWin = quota.windows[0];
+  let bottleneckRem = Math.max(0, Math.min(100, 100 - bottleneckWin.usedPercent));
+  for (const w of quota.windows.slice(1)) {
     const rem = Math.max(0, Math.min(100, 100 - w.usedPercent));
-    return Math.min(min, rem);
-  }, 100);
+    const closerReset =
+      w.resetsAt !== null &&
+      (bottleneckWin.resetsAt === null || w.resetsAt < bottleneckWin.resetsAt);
+    if (rem < bottleneckRem || (rem === bottleneckRem && closerReset)) {
+      bottleneckWin = w;
+      bottleneckRem = rem;
+    }
+  }
+
   const stale = quota.status === "stale";
   const updated = quota.fetchedAt
     ? t.updatedAt(formatShortTime(Math.floor(quota.fetchedAt / 1000)))
@@ -155,8 +196,10 @@ function summarizeQuota(quota: Quota | undefined, language: Language): {
     .join(", ");
   const tooltip = tail ? `${parts.join(" | ")} | ${tail}` : parts.join(" | ");
   return {
-    remaining: Math.round(bottleneck),
-    low: bottleneck <= 20,
+    remaining: Math.round(bottleneckRem),
+    windowName: windowLabel(bottleneckWin.label, language),
+    resetIn: formatResetCountdown(bottleneckWin.resetsAt, nowSecs, t),
+    low: bottleneckRem <= 20,
     stale,
     tooltip,
   };
@@ -1030,27 +1073,36 @@ export function App() {
           </div>
           {QUOTA_ORDER.map((provider) => {
             const q = quotas.find((item) => item.provider === provider);
-            const info = summarizeQuota(q, language);
+            const info = summarizeQuota(q, language, nowSecs);
             const filled =
               info.remaining === null
                 ? 0
                 : Math.round((info.remaining / 100) * 16);
+            const metaText = [info.windowName, info.resetIn]
+              .filter(Boolean)
+              .join(" · ");
             return (
               <div
                 className={`q ${info.low ? "low" : ""} ${info.stale ? "is-stale" : ""}`}
                 key={provider}
                 title={info.tooltip}
               >
-                <span>{QUOTA_LABELS[provider]}</span>
+                <span className="q-name">{QUOTA_LABELS[provider]}</span>
                 <span className="seg" aria-hidden="true">
                   {Array.from({ length: 16 }, (_, i) => (
                     <i key={i} className={i < filled ? "on" : ""} />
                   ))}
                 </span>
-                <span
-                  className={`q-val ${info.remaining !== null ? "is-num" : ""}`}
-                >
-                  {info.remaining !== null ? `${info.remaining}%` : t.none}
+                <span className="q-right">
+                  {info.stale && <span className="q-stale">{t.staleBadge}</span>}
+                  {info.remaining !== null && metaText && (
+                    <span className="q-meta">{metaText}</span>
+                  )}
+                  <span
+                    className={`q-val ${info.remaining !== null ? "is-num" : ""}`}
+                  >
+                    {info.remaining !== null ? `${info.remaining}%` : t.none}
+                  </span>
                 </span>
               </div>
             );
