@@ -17,7 +17,7 @@ Widget desktop cho Windows, dành cho người lười: deadline Canvas, việc 
 | 3 Quota 3 nguồn (Codex, Antigravity, Claude CLI) | Xong |
 | 4 Việc đang dở (kéo thả thư mục, git, mở nhanh) | Xong |
 | 5 Luật Làm gì giờ và gợi ý công cụ AI | Xong |
-| 6 Bộ cài NSIS (`Ciel_0.1.0_x64-setup.exe`) | Đang đóng gói |
+| 6 Bộ cài NSIS (`Ciel_0.1.0_x64-setup.exe`) | Xong (4.57 MiB) |
 
 ## Cài đặt và lưu ý
 
