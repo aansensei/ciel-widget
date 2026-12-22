@@ -58,6 +58,15 @@ export function CielLogo({ size = 20 }: { size?: number }) {
   );
 }
 
+const FAR_CLOUD = [0, 360]
+  .map((x) => `M${x} 196V160L${x + 34} 146 ${x + 58} 156 ${x + 96} 134 ${x + 132} 154 ${x + 170} 148 ${x + 214} 168 ${x + 258} 138 ${x + 292} 152 ${x + 322} 130 ${x + 360} 160V196Z`)
+  .join("");
+
+const NEAR_CLOUD = [0, 360]
+  .map((x) => `M${x} 196V182L${x + 42} 170 ${x + 78} 182 ${x + 128} 168 ${x + 182} 186 ${x + 236} 174 ${x + 286} 186 ${x + 330} 170 ${x + 360} 182V196Z`)
+  .join("");
+
+/** Sky header art: drifting cel clouds, floating crystals, twinkling stars, a passing shooting star. */
 export function HeroScene() {
   return (
     <svg
@@ -66,44 +75,38 @@ export function HeroScene() {
       preserveAspectRatio="none"
       aria-hidden="true"
     >
-      <path
-        d="M0 168 34 150 58 160 96 138 132 158 170 152 214 172 258 142 292 154 322 132 360 146V196H0Z"
-        style={{ fill: "var(--cloud1)" }}
-        opacity=".45"
-      />
-      <path
-        d="M0 196V184L42 172 78 184 128 170 182 188 236 176 286 188 330 172 360 180V196Z"
-        style={{ fill: "var(--cloud2)" }}
-      />
-      <g fill="#dff9ff">
-        <use href="#ciel-star" x="196" y="48" width="10" height="10" />
-        <use href="#ciel-star" x="330" y="50" width="15" height="15" />
-        <use
-          href="#ciel-star"
-          x="204"
-          y="124"
-          width="7"
-          height="7"
-          opacity=".7"
-        />
+      <defs>
+        <clipPath id="ciel-gem-clip">
+          <path d="M62 2 106 44 92 128 58 178 24 120 14 50Z" />
+        </clipPath>
+      </defs>
+      <path className="shoot" d="M196 14 232 30" />
+      <g className="cloud cloud-far" opacity=".45">
+        <path d={FAR_CLOUD} style={{ fill: "var(--cloud1)" }} />
       </g>
-      <use href="#ciel-gem" x="232" y="44" width="88" height="132" />
-      <use
-        href="#ciel-gem"
-        x="312"
-        y="112"
-        width="24"
-        height="36"
-        transform="rotate(18 324 130)"
-      />
-      <use
-        href="#ciel-gem"
-        x="214"
-        y="90"
-        width="17"
-        height="26"
-        transform="rotate(-22 222 103)"
-      />
+      <g fill="#dff9ff">
+        <use className="star" href="#ciel-star" x="196" y="48" width="10" height="10" />
+        <use className="star star-b" href="#ciel-star" x="330" y="50" width="15" height="15" />
+        <use className="star star-c" href="#ciel-star" x="204" y="124" width="7" height="7" />
+        <use className="star star-d" href="#ciel-star" x="304" y="22" width="6" height="6" />
+      </g>
+      <g className="float">
+        <g transform="translate(232 44) scale(0.7333)">
+          <use href="#ciel-gem" width="120" height="180" />
+          <g clipPath="url(#ciel-gem-clip)">
+            <path className="glint" d="M-70 0H-40L-90 180H-120Z" />
+          </g>
+        </g>
+      </g>
+      <g className="float float-b">
+        <use href="#ciel-gem" x="312" y="112" width="24" height="36" transform="rotate(18 324 130)" />
+      </g>
+      <g className="float float-c">
+        <use href="#ciel-gem" x="214" y="90" width="17" height="26" transform="rotate(-22 222 103)" />
+      </g>
+      <g className="cloud cloud-near">
+        <path d={NEAR_CLOUD} style={{ fill: "var(--cloud2)" }} />
+      </g>
     </svg>
   );
 }

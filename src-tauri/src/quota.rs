@@ -323,12 +323,12 @@ pub fn handle_claude_statusline_cli(out_path: &Path) -> i32 {
     use std::io::Read;
     let mut input = String::new();
     if std::io::stdin().read_to_string(&mut input).is_err() {
-        println!("Ciel: lỗi đọc stdin");
+        println!("Ciel: {}", crate::lang::tr("lỗi đọc stdin", "could not read stdin"));
         return 0;
     }
     let now_ms = now_millis();
     let Some(quota) = parse_claude_statusline_stdin(&input, now_ms) else {
-        println!("Ciel: chưa có quota");
+        println!("Ciel: {}", crate::lang::tr("chưa có quota", "no quota yet"));
         return 0;
     };
     if let Some(parent) = out_path.parent() {
@@ -345,7 +345,11 @@ pub fn handle_claude_statusline_cli(out_path: &Path) -> i32 {
         .iter()
         .map(|w| {
             let rem = (100.0 - w.used_percent).clamp(0.0, 100.0).round() as i64;
-            format!("{} còn {}%", w.label, rem)
+            if crate::lang::is_english() {
+                format!("{} {}% left", w.label, rem)
+            } else {
+                format!("{} còn {}%", w.label, rem)
+            }
         })
         .collect::<Vec<_>>()
         .join(" | ");

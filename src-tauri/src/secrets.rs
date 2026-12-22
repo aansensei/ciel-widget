@@ -16,7 +16,7 @@ pub fn is_valid_https_url(raw: &str) -> bool {
 
 fn canvas_entry() -> Result<Entry, String> {
     Entry::new(SERVICE_NAME, CANVAS_URL_USER)
-        .map_err(|e| format!("Không mở được Windows Credential Manager: {e}"))
+        .map_err(|e| format!("{}: {e}", crate::lang::tr("Không mở được Windows Credential Manager", "Could not open Windows Credential Manager")))
 }
 
 pub fn has_canvas_url() -> bool {
@@ -35,26 +35,26 @@ pub fn get_canvas_url() -> Result<Option<String>, String> {
             }
         }
         Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(format!("Không đọc được link từ Credential Manager: {e}")),
+        Err(e) => Err(format!("{}: {e}", crate::lang::tr("Không đọc được link từ Credential Manager", "Could not read the link from Credential Manager"))),
     }
 }
 
 pub fn set_canvas_url(url: &str) -> Result<(), String> {
     let trimmed = url.trim();
     if !is_valid_https_url(trimmed) {
-        return Err("Chỉ nhận link Calendar Feed bắt đầu bằng https://".to_string());
+        return Err(crate::lang::tr("Chỉ nhận link Calendar Feed bắt đầu bằng https://", "Only Calendar Feed links starting with https:// are accepted").to_string());
     }
     let entry = canvas_entry()?;
     entry
         .set_password(trimmed)
-        .map_err(|e| format!("Không lưu được link vào Credential Manager: {e}"))
+        .map_err(|e| format!("{}: {e}", crate::lang::tr("Không lưu được link vào Credential Manager", "Could not save the link to Credential Manager")))
 }
 
 pub fn clear_canvas_url() -> Result<(), String> {
     let entry = canvas_entry()?;
     match entry.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(format!("Không xóa được link khỏi Credential Manager: {e}")),
+        Err(e) => Err(format!("{}: {e}", crate::lang::tr("Không xóa được link khỏi Credential Manager", "Could not remove the link from Credential Manager"))),
     }
 }
 

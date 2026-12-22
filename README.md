@@ -1,55 +1,72 @@
 # Ciel
 
-Widget desktop cho Windows, dành cho người lười: deadline Canvas, việc đang dở, quota AI và một nút **Làm gì giờ?** chọn đúng một việc rồi mở sẵn đồ để làm.
+A Windows desktop widget for lazy people: your Canvas deadlines, the work you left unfinished, your AI quota, and one **What now?** button that picks a single thing and opens what you need to do it.
 
-![Mẫu giao diện D, bản tối và bản sáng](docs/mau-d.png)
+<img src="docs/ciel.jpg" alt="The Ciel widget: a lapis sky with floating crystals, upcoming work, and quota bars" width="360">
 
-*Mẫu giao diện với dữ liệu giả.*
+## Features
 
-## Trạng thái
+* **Deadlines** from your Canvas Calendar Feed (ICS), refreshed every 30 minutes, with check off.
+* **Work in progress**: drop a folder onto the window to track it, see its last commit and uncommitted files, and open it in your editor or terminal.
+* **What now?** ranks overdue and near deadlines first, then your most recently edited project, and suggests the AI tool with the most quota left.
+* **AI quota** for Codex, Antigravity and Claude Code.
+* **English and Vietnamese**, switchable in Settings.
+* Tray icon, global hotkey, collapsed pill mode, always on top, start with Windows, dark and light themes.
 
-| Phần | Trạng thái |
-|---|---|
-| 0 Thử nguồn dữ liệu (Canvas, Claude, Codex, Antigravity) | Xong, xem [PHASE0.md](PHASE0.md) |
-| 0.5 Giao diện | Đã chốt [mẫu D](mockups/d-ciel.html) |
-| 1 Khung Tauri 2, tray, phím tắt, nhớ vị trí | Xong |
-| 2 Deadline Canvas (ICS + Credential Manager) | Xong |
-| 3 Quota 3 nguồn (Codex, Antigravity, Claude CLI) | Xong |
-| 4 Việc đang dở (kéo thả thư mục, git, mở nhanh) | Xong |
-| 5 Luật Làm gì giờ và gợi ý công cụ AI | Xong |
-| 6 Bộ cài NSIS (`Ciel_0.1.0_x64-setup.exe`) | Xong (4.57 MiB) |
+The default hotkey is `Ctrl+Alt+Space`. If another app already owns it, Ciel falls back to `Ctrl+Alt+C` and shows the active one on the main screen.
 
-## Cài đặt và lưu ý
+## Quota sources
 
-Bộ cài không ký số nên Windows SmartScreen có thể cảnh báo ("Windows protected your PC"). Bấm **More info** rồi **Run anyway** nếu bạn tự build hoặc tin tưởng nguồn tải.
+| Tool | How Ciel reads it | What you need |
+|---|---|---|
+| Codex | `codex app-server` | Codex installed and signed in |
+| Antigravity | `agy usage --json` | The `agy` CLI installed and signed in |
+| Claude Code | Status line input | The setting below |
 
-Người dùng cài bộ `.exe` không cần Node.js. Toàn bộ logic chạy trong binary Rust đi kèm WebView2 của Windows 11.
+Claude quota only updates while you use Claude Code in a terminal. To connect it, add this to `~/.claude/settings.json`, with your own user name in the path:
 
-## Build từ source
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "\"C:\\Users\\YOU\\AppData\\Local\\Ciel\\ciel.exe\" --claude-statusline"
+  }
+}
+```
+
+## Install
+
+Run `Ciel_0.1.0_x64-setup.exe`. The installer is not code signed, so Windows SmartScreen may warn you: choose **More info**, then **Run anyway**, if you built it yourself or trust where it came from.
+
+The installed app is a native Rust binary using the WebView2 runtime that ships with Windows 11. Node.js is not needed to run it.
+
+## Build from source
+
+You need Node.js, Rust and the Tauri 2 prerequisites.
 
 ```powershell
 npm install
-npm run build
+```
+
+```powershell
 npm run tauri build
 ```
 
-File cài nằm ở `src-tauri/target/release/bundle/nsis/Ciel_0.1.0_x64-setup.exe`.
+The installer is written to `src-tauri/target/release/bundle/nsis/`.
 
-Trên máy dùng toolchain Rust `x86_64-pc-windows-gnu` với WinLibs, hãy đảm bảo thư mục `bin` không chứa dấu cách có mặt trong `PATH` (ví dụ `E:\mingw64\bin`).
+With the `x86_64-pc-windows-gnu` toolchain, put the WinLibs `bin` folder (a path without spaces, such as `E:\mingw64\bin`) on `PATH` first.
 
-## Bảo mật
+## Status
 
-- Link Calendar Feed của Canvas được lưu trong Windows Credential Manager, không ghi vào JSON, log hay git.
-- Không đọc token hay cookie của Claude, Codex hay Antigravity.
-- Chạy `git` bằng mảng tham số, không ghép chuỗi shell. Liên kết chỉ mở `https://`.
-- Nội dung sự kiện Canvas luôn hiển thị dạng text thuần.
+Early personal project. The build and unit tests pass. Still to be checked by hand: a real Canvas feed link, start with Windows, drag and drop, and uninstall.
 
-## Tài liệu
+## Security
 
-| File | Nội dung |
-|---|---|
-| [PROMPT_CIEL.md](PROMPT_CIEL.md) | Yêu cầu đầy đủ |
-| [PROMPT_ANTIGRAVITY.md](PROMPT_ANTIGRAVITY.md) | Bàn giao từ Cursor |
-| [DESIGN.md](DESIGN.md) | Hướng thiết kế |
-| [HANDOFF.md](HANDOFF.md) | Trạng thái bàn giao |
-| [probes/README.md](probes/README.md) | Cách chạy script thử |
+* The Canvas feed link is stored in Windows Credential Manager, never in JSON, logs or git.
+* Ciel reads no tokens or cookies from Claude, Codex or Antigravity.
+* `git` runs with an argument list, not a shell string. Only `https://` links are opened.
+* Calendar text is always rendered as plain text.
+
+## More
+
+Design direction is in [DESIGN.md](DESIGN.md) and the data source experiments are in [PHASE0.md](PHASE0.md) (both in Vietnamese).

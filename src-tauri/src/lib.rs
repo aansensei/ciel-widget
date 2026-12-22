@@ -1,5 +1,6 @@
 mod hotkey;
 mod ics;
+mod lang;
 mod next_action;
 mod projects;
 mod quota;
@@ -56,7 +57,9 @@ pub fn default_claude_quota_path() -> PathBuf {
 }
 
 pub fn run_claude_statusline_mode() -> i32 {
-    handle_claude_statusline_cli(&default_claude_quota_path())
+    let quota_path = default_claude_quota_path();
+    lang::set(load_state(&quota_path.with_file_name(STATE_FILE_NAME)).language);
+    handle_claude_statusline_cli(&quota_path)
 }
 
 pub struct QuotaStore {
@@ -231,6 +234,11 @@ fn ready_to_show(app: AppHandle) {
 }
 
 #[tauri::command]
+fn quit_app(app: AppHandle) {
+    window::quit(&app);
+}
+
+#[tauri::command]
 fn hide_window(app: AppHandle) {
     if let Some(win) = window::main_window(&app) {
         window::hide_and_flush(&app, &win);
@@ -265,6 +273,21 @@ fn set_theme(
 }
 
 #[tauri::command]
+fn set_language(
+    app: AppHandle,
+    state: tauri::State<'_, ManagedState>,
+    language: lang::Language,
+) -> Result<(), String> {
+    state.data.lock().expect("state mutex poisoned").language = language;
+    lang::set(language);
+    state.save_now()?;
+    tray::sync_language(&app);
+    window::emit_state(&app);
+    emit_deadlines(&app);
+    Ok(())
+}
+
+#[tauri::command]
 fn set_hotkey(app: AppHandle, hotkey_str: String) -> Result<String, String> {
     hotkey::update_hotkey(&app, &hotkey_str)
 }
@@ -275,11 +298,11 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
     if enabled {
         manager
             .enable()
-            .map_err(|e| format!("Không bật được tự chạy khi mở Windows: {e}"))?;
+            .map_err(|e| format!("{}: {e}", crate::lang::tr("Không bật được tự chạy khi mở Windows", "Could not enable start with Windows")))?;
     } else {
         manager
             .disable()
-            .map_err(|e| format!("Không tắt được tự chạy khi mở Windows: {e}"))?;
+            .map_err(|e| format!("{}: {e}", crate::lang::tr("Không tắt được tự chạy khi mở Windows", "Could not disable start with Windows")))?;
     }
     let actual = manager.is_enabled().unwrap_or(enabled);
     window::emit_state(&app);
@@ -316,7 +339,7 @@ fn clear_canvas_url(app: AppHandle) -> Result<DeadlinesView, String> {
 async fn refresh_deadlines(app: AppHandle) -> Result<DeadlinesView, String> {
     tauri::async_runtime::spawn_blocking(move || perform_deadlines_refresh(&app))
         .await
-        .map_err(|e| format!("Lỗi tác vụ nền: {e}"))?
+        .map_err(|e| format!("{}: {e}", crate::lang::tr("Lỗi tác vụ nền", "Background task failed")))?
 }
 
 #[tauri::command]
@@ -349,7 +372,7 @@ fn get_quotas(qs: tauri::State<'_, QuotaStore>) -> Vec<Quota> {
 async fn refresh_quotas(app: AppHandle) -> Result<Vec<Quota>, String> {
     tauri::async_runtime::spawn_blocking(move || perform_quotas_refresh(&app))
         .await
-        .map_err(|e| format!("Lỗi tác vụ nền quota: {e}"))
+        .map_err(|e| format!("{}: {e}", crate::lang::tr("Lỗi tác vụ nền quota", "Quota background task failed")))
 }
 
 fn projects_snapshot(state: &ManagedState) -> Vec<ProjectView> {
@@ -380,7 +403,7 @@ async fn get_projects(app: AppHandle) -> Result<Vec<ProjectView>, String> {
         projects_snapshot(&state)
     })
     .await
-    .map_err(|e| format!("Lỗi đọc việc đang dở: {e}"))
+    .map_err(|e| format!("{}: {e}", crate::lang::tr("Lỗi đọc việc đang dở", "Could not read your work in progress")))
 }
 
 #[tauri::command]
@@ -464,26 +487,26 @@ fn open_project_target(
         .iter()
         .find(|p| p.id == id)
         .cloned()
-        .ok_or_else(|| "Không tìm thấy việc này".to_string())?;
+        .ok_or_else(|| crate::lang::tr("Không tìm thấy việc này", "This item no longer exists").to_string())?;
 
     match target.as_str() {
         "folder" => {
-            let folder = entry.folder.ok_or_else(|| "Việc này chưa gắn thư mục".to_string())?;
+            let folder = entry.folder.ok_or_else(|| crate::lang::tr("Việc này chưa gắn thư mục", "No folder is attached to this item").to_string())?;
             open_folder(&folder)
         }
         "editor" => {
-            let folder = entry.folder.ok_or_else(|| "Việc này chưa gắn thư mục".to_string())?;
+            let folder = entry.folder.ok_or_else(|| crate::lang::tr("Việc này chưa gắn thư mục", "No folder is attached to this item").to_string())?;
             open_editor(&folder)
         }
         "terminal" => {
-            let folder = entry.folder.ok_or_else(|| "Việc này chưa gắn thư mục".to_string())?;
+            let folder = entry.folder.ok_or_else(|| crate::lang::tr("Việc này chưa gắn thư mục", "No folder is attached to this item").to_string())?;
             open_terminal(&folder)
         }
         "link" => {
-            let url = entry.url.ok_or_else(|| "Việc này chưa gắn link".to_string())?;
+            let url = entry.url.ok_or_else(|| crate::lang::tr("Việc này chưa gắn link", "No link is attached to this item").to_string())?;
             open_https_url(url)
         }
-        _ => Err("Hành động mở không hợp lệ".to_string()),
+        _ => Err(crate::lang::tr("Hành động mở không hợp lệ", "Unknown open action").to_string()),
     }
 }
 
@@ -505,7 +528,7 @@ fn get_next_action(
 fn open_https_url(url: String) -> Result<(), String> {
     let trimmed = url.trim();
     if !secrets::is_valid_https_url(trimmed) {
-        return Err("Chỉ mở đường dẫn https:// an toàn".to_string());
+        return Err(crate::lang::tr("Chỉ mở đường dẫn https:// an toàn", "Only safe https:// links can be opened").to_string());
     }
     #[cfg(windows)]
     {
@@ -513,19 +536,25 @@ fn open_https_url(url: String) -> Result<(), String> {
         cmd.args(["url.dll,FileProtocolHandler", trimmed]);
         cmd.creation_flags(CREATE_NO_WINDOW);
         cmd.spawn()
-            .map_err(|e| format!("Không mở được liên kết: {e}"))?;
+            .map_err(|e| format!("{}: {e}", crate::lang::tr("Không mở được liên kết", "Could not open the link")))?;
         return Ok(());
     }
     #[cfg(not(windows))]
     {
         let _ = trimmed;
-        Err("Chỉ hỗ trợ trên Windows".to_string())
+        Err(crate::lang::tr("Chỉ hỗ trợ trên Windows", "Windows only").to_string())
     }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        // Must stay the first plugin: a second launch only brings the running window forward.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(win) = window::main_window(app) {
+                window::show_and_focus(&win);
+            }
+        }))
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             None,
@@ -546,6 +575,7 @@ pub fn run() {
             let cache_path = data_dir.join(DEADLINES_CACHE_FILE);
             let claude_path = data_dir.join(CLAUDE_QUOTA_FILE);
             let initial = load_state(&state_path);
+            lang::set(initial.language);
             let pinned = initial.pinned;
             let collapsed = initial.collapsed;
             let saved_pos = initial.position;
@@ -646,9 +676,11 @@ pub fn run() {
             get_app_state,
             ready_to_show,
             hide_window,
+            quit_app,
             toggle_pin,
             toggle_collapse,
             set_theme,
+            set_language,
             set_hotkey,
             set_autostart,
             get_deadlines,

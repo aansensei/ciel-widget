@@ -49,7 +49,7 @@ pub fn is_safe_https_url(raw: &str) -> bool {
 
 pub fn build_project_from_folder(folder_path: &Path) -> Result<ProjectEntry, String> {
     if !folder_path.is_dir() {
-        return Err("Đường dẫn này không phải thư mục".to_string());
+        return Err(crate::lang::tr("Đường dẫn này không phải thư mục", "That path is not a folder").to_string());
     }
     let name = folder_path
         .file_name()
@@ -170,54 +170,61 @@ fn find_exe(name: &str) -> Option<PathBuf> {
     if !out.status.success() {
         return None;
     }
-    String::from_utf8_lossy(&out.stdout)
+    pick_launchable(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// `where.exe` also lists extensionless shell scripts, which Windows cannot start.
+fn pick_launchable(listing: &str) -> Option<PathBuf> {
+    listing
         .lines()
         .map(str::trim)
-        .find(|s| !s.is_empty())
+        .find(|line| {
+            let lower = line.to_ascii_lowercase();
+            [".exe", ".cmd", ".bat"].iter().any(|ext| lower.ends_with(ext))
+        })
         .map(PathBuf::from)
 }
 
 pub fn open_folder(folder: &str) -> Result<(), String> {
     let path = Path::new(folder);
     if !path.is_dir() {
-        return Err("Thư mục không còn tồn tại".to_string());
+        return Err(crate::lang::tr("Thư mục không còn tồn tại", "The folder no longer exists").to_string());
     }
     Command::new("explorer.exe")
         .arg(path)
         .spawn()
-        .map_err(|e| format!("Không mở được thư mục: {e}"))?;
+        .map_err(|e| format!("{}: {e}", crate::lang::tr("Không mở được thư mục", "Could not open the folder")))?;
     Ok(())
 }
 
 pub fn open_editor(folder: &str) -> Result<(), String> {
     let path = Path::new(folder);
     if !path.is_dir() {
-        return Err("Thư mục không còn tồn tại".to_string());
+        return Err(crate::lang::tr("Thư mục không còn tồn tại", "The folder no longer exists").to_string());
     }
-    let editor = find_exe("cursor.exe")
-        .or_else(|| find_exe("cursor"))
-        .or_else(|| find_exe("code.exe"))
+    let editor = find_exe("cursor")
         .or_else(|| find_exe("code"))
-        .ok_or_else(|| "Không tìm thấy Cursor hoặc VS Code trên PATH".to_string())?;
+        .ok_or_else(|| crate::lang::tr("Không tìm thấy Cursor hoặc VS Code trên PATH", "Cursor or VS Code was not found on PATH").to_string())?;
     let mut cmd = Command::new(editor);
     cmd.arg(path);
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
     cmd.spawn()
-        .map_err(|e| format!("Không mở được editor: {e}"))?;
+        .map_err(|e| format!("{}: {e}", crate::lang::tr("Không mở được editor", "Could not open the editor")))?;
     Ok(())
 }
 
 pub fn open_terminal(folder: &str) -> Result<(), String> {
     let path = Path::new(folder);
     if !path.is_dir() {
-        return Err("Thư mục không còn tồn tại".to_string());
+        return Err(crate::lang::tr("Thư mục không còn tồn tại", "The folder no longer exists").to_string());
     }
     if let Some(wt) = find_exe("wt.exe") {
         Command::new(wt)
-            .args(["-d", folder])
+            // Windows Terminal reads a bare ";" as a command separator.
+            .args(["-d", &folder.replace(';', "\\;")])
             .spawn()
-            .map_err(|e| format!("Không mở được Windows Terminal: {e}"))?;
+            .map_err(|e| format!("{}: {e}", crate::lang::tr("Không mở được Windows Terminal", "Could not open Windows Terminal")))?;
         return Ok(());
     }
     // Use current_dir instead of interpolating folder into a shell string.
@@ -225,13 +232,20 @@ pub fn open_terminal(folder: &str) -> Result<(), String> {
         .current_dir(path)
         .arg("-NoExit")
         .spawn()
-        .map_err(|e| format!("Không mở được terminal: {e}"))?;
+        .map_err(|e| format!("{}: {e}", crate::lang::tr("Không mở được terminal", "Could not open a terminal")))?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skips_shell_scripts_when_picking_an_editor() {
+        let listing = "C:\\VS\\bin\\code\r\nC:\\VS\\bin\\code.cmd\r\n";
+        assert_eq!(pick_launchable(listing), Some(PathBuf::from("C:\\VS\\bin\\code.cmd")));
+        assert_eq!(pick_launchable("C:\\VS\\bin\\code\r\n"), None);
+    }
 
     #[test]
     fn only_allows_https_urls() {

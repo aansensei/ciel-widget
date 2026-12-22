@@ -27,6 +27,7 @@ pub struct WindowPos {
     pub y: i32,
 }
 
+use crate::lang::Language;
 use crate::projects::ProjectEntry;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -34,6 +35,7 @@ use crate::projects::ProjectEntry;
 pub struct AppState {
     pub version: u32,
     pub theme: ThemeMode,
+    pub language: Language,
     pub pinned: bool,
     pub collapsed: bool,
     pub hotkey: String,
@@ -47,6 +49,7 @@ impl Default for AppState {
         Self {
             version: 1,
             theme: ThemeMode::Dark,
+            language: Language::Vi,
             pinned: false,
             collapsed: false,
             hotkey: DEFAULT_HOTKEY.to_string(),
@@ -61,6 +64,7 @@ impl Default for AppState {
 #[serde(rename_all = "camelCase")]
 pub struct AppSnapshot {
     pub theme: ThemeMode,
+    pub language: Language,
     pub pinned: bool,
     pub collapsed: bool,
     pub hotkey: String,
@@ -95,6 +99,7 @@ impl ManagedState {
             .clone();
         AppSnapshot {
             theme: state.theme,
+            language: state.language,
             pinned: state.pinned,
             collapsed: state.collapsed,
             hotkey: state.hotkey,
@@ -140,25 +145,25 @@ pub fn load_state(path: &Path) -> AppState {
 pub fn save_state_atomic(path: &Path, state: &AppState) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
-            .map_err(|e| format!("Không tạo được thư mục dữ liệu: {e}"))?;
+            .map_err(|e| format!("{}: {e}", crate::lang::tr("Không tạo được thư mục dữ liệu", "Could not create the data folder")))?;
     }
 
     let payload = serde_json::to_vec_pretty(state)
-        .map_err(|e| format!("Không mã hóa được dữ liệu: {e}"))?;
+        .map_err(|e| format!("{}: {e}", crate::lang::tr("Không mã hóa được dữ liệu", "Could not encode the data")))?;
 
     let tmp_path = temp_path_for(path);
     {
         let mut file = File::create(&tmp_path)
-            .map_err(|e| format!("Không tạo được file tạm: {e}"))?;
+            .map_err(|e| format!("{}: {e}", crate::lang::tr("Không tạo được file tạm", "Could not create a temporary file")))?;
         file.write_all(&payload)
-            .map_err(|e| format!("Không ghi được file tạm: {e}"))?;
+            .map_err(|e| format!("{}: {e}", crate::lang::tr("Không ghi được file tạm", "Could not write the temporary file")))?;
         file.sync_all()
-            .map_err(|e| format!("Không đồng bộ được file tạm: {e}"))?;
+            .map_err(|e| format!("{}: {e}", crate::lang::tr("Không đồng bộ được file tạm", "Could not flush the temporary file")))?;
     }
 
     fs::rename(&tmp_path, path).map_err(|e| {
         let _ = fs::remove_file(&tmp_path);
-        format!("Không lưu được file dữ liệu: {e}")
+        format!("{}: {e}", crate::lang::tr("Không lưu được file dữ liệu", "Could not save the data file"))
     })
 }
 
@@ -191,6 +196,7 @@ mod tests {
 
         let expected = AppState {
             version: 1,
+            language: Language::En,
             theme: ThemeMode::Light,
             pinned: true,
             collapsed: true,

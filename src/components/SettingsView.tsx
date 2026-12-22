@@ -1,12 +1,14 @@
 import { FormEvent, useEffect, useState } from "react";
 import { ArrowLeft, EyeOff, Moon, RefreshCw, Sun, Trash2 } from "lucide-react";
 import type { AppSnapshot, DeadlinesView, ThemeMode } from "../types";
+import { STRINGS, type Language, type Strings } from "../i18n";
 
 interface SettingsViewProps {
   snapshot: AppSnapshot;
   deadlines: DeadlinesView;
   onBack: () => void;
   onThemeChange: (theme: ThemeMode) => void;
+  onLanguageChange: (language: Language) => void;
   onTogglePin: () => void;
   onToggleAutostart: () => void;
   onSaveHotkey: (hotkey: string) => Promise<void>;
@@ -18,8 +20,8 @@ interface SettingsViewProps {
   canvasFeedback: { kind: "ok" | "error"; text: string } | null;
 }
 
-function formatFetchedAt(ts: number | null): string {
-  if (!ts) return "chưa tải";
+function formatFetchedAt(ts: number | null, t: Strings): string {
+  if (!ts) return t.notLoaded;
   const d = new Date(ts * 1000);
   const hh = String(d.getHours()).padStart(2, "0");
   const mm = String(d.getMinutes()).padStart(2, "0");
@@ -33,6 +35,7 @@ export function SettingsView({
   deadlines,
   onBack,
   onThemeChange,
+  onLanguageChange,
   onTogglePin,
   onToggleAutostart,
   onSaveHotkey,
@@ -48,6 +51,7 @@ export function SettingsView({
   const [savingHotkey, setSavingHotkey] = useState(false);
   const [savingCanvas, setSavingCanvas] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const t = STRINGS[snapshot.language];
 
   useEffect(() => {
     setHotkeyInput(snapshot.hotkey);
@@ -90,18 +94,18 @@ export function SettingsView({
         <button
           type="button"
           className="icon-btn"
-          aria-label="Quay lại"
+          aria-label={t.back}
           onClick={onBack}
         >
           <ArrowLeft size={16} strokeWidth={1.85} />
         </button>
-        <h1 data-tauri-drag-region>Cài đặt</h1>
+        <h1 data-tauri-drag-region>{t.settings}</h1>
       </header>
 
       <div className="settings-body">
         <form className="field" onSubmit={handleCanvasSubmit}>
           <label className="field-label" htmlFor="canvas-input">
-            Link Calendar Feed (Canvas ICS)
+            {t.feedLabel}
           </label>
           <div className="hotkey-row">
             <input
@@ -112,7 +116,7 @@ export function SettingsView({
               onChange={(e) => setCanvasInput(e.target.value)}
               placeholder={
                 deadlines.hasFeedUrl
-                  ? "Đã lưu bí mật (dán mới để thay)"
+                  ? t.feedSaved
                   : "https://...ics"
               }
               spellCheck={false}
@@ -123,7 +127,7 @@ export function SettingsView({
               className="btn-flat primary"
               disabled={savingCanvas || !canvasInput.trim()}
             >
-              {savingCanvas ? "..." : "Lưu"}
+              {savingCanvas ? "..." : t.save}
             </button>
           </div>
           {deadlines.hasFeedUrl && (
@@ -139,7 +143,7 @@ export function SettingsView({
                   strokeWidth={1.85}
                   style={{ marginRight: 6, verticalAlign: -2 }}
                 />
-                {refreshing ? "Đang tải" : "Tải lại"}
+                {refreshing ? t.loading : t.reload}
               </button>
               <button
                 type="button"
@@ -151,7 +155,7 @@ export function SettingsView({
                   strokeWidth={1.85}
                   style={{ marginRight: 6, verticalAlign: -2 }}
                 />
-                Xóa link
+                {t.removeLink}
               </button>
             </div>
           )}
@@ -167,19 +171,36 @@ export function SettingsView({
             <p className="field-msg is-error">{deadlines.error}</p>
           ) : deadlines.hasFeedUrl ? (
             <p className="field-msg">
-              Lưu trong Windows Credential Manager. Cập nhật:{" "}
-              {formatFetchedAt(deadlines.fetchedAt)}.
+              {t.storedAt(formatFetchedAt(deadlines.fetchedAt, t))}
             </p>
           ) : (
             <p className="field-msg">
-              Link được giữ bí mật trong Credential Manager, không ghi ra JSON.
+              {t.feedPrivacy}
             </p>
           )}
         </form>
 
         <div className="field">
-          <span className="field-label">Giao diện</span>
-          <div className="segmented" role="radiogroup" aria-label="Chọn giao diện">
+          <span className="field-label">Ngôn ngữ / Language</span>
+          <div className="segmented" role="radiogroup" aria-label="Ngôn ngữ / Language">
+            {(["vi", "en"] as const).map((code) => (
+              <button
+                key={code}
+                type="button"
+                role="radio"
+                aria-checked={snapshot.language === code}
+                className={`seg-btn ${snapshot.language === code ? "is-selected" : ""}`}
+                onClick={() => onLanguageChange(code)}
+              >
+                {code === "vi" ? "Tiếng Việt" : "English"}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="field">
+          <span className="field-label">{t.theme}</span>
+          <div className="segmented" role="radiogroup" aria-label={t.theme}>
             <button
               type="button"
               role="radio"
@@ -188,7 +209,7 @@ export function SettingsView({
               onClick={() => onThemeChange("dark")}
             >
               <Moon size={14} strokeWidth={1.85} />
-              Tối
+              {t.dark}
             </button>
             <button
               type="button"
@@ -198,14 +219,14 @@ export function SettingsView({
               onClick={() => onThemeChange("light")}
             >
               <Sun size={14} strokeWidth={1.85} />
-              Sáng
+              {t.light}
             </button>
           </div>
         </div>
 
         <form className="field" onSubmit={handleHotkeySubmit}>
           <label className="field-label" htmlFor="hotkey-input">
-            Phím tắt hiện / ẩn
+            {t.hotkeyLabel}
           </label>
           <div className="hotkey-row">
             <input
@@ -223,7 +244,7 @@ export function SettingsView({
               className="btn-flat primary"
               disabled={savingHotkey}
             >
-              Lưu
+              {t.save}
             </button>
           </div>
           {hotkeyFeedback ? (
@@ -237,22 +258,22 @@ export function SettingsView({
           ) : snapshot.hotkeyError ? (
             <p className="field-msg is-error">{snapshot.hotkeyError}</p>
           ) : (
-            <p className="field-msg">Ví dụ: Ctrl+Alt+Space hoặc Ctrl+Shift+K</p>
+            <p className="field-msg">{t.hotkeyExample}</p>
           )}
         </form>
 
         <div className="field">
-          <span className="field-label">Cửa sổ</span>
+          <span className="field-label">{t.window}</span>
           <div className="toggle-row">
             <div className="t">
-              <p>Ghim trên cùng</p>
-              <small>Luôn nổi trên các cửa sổ khác</small>
+              <p>{t.pin}</p>
+              <small>{t.pinHint}</small>
             </div>
             <button
               type="button"
               role="switch"
               aria-checked={snapshot.pinned}
-              aria-label="Ghim trên cùng"
+              aria-label={t.pin}
               className={`switch ${snapshot.pinned ? "is-on" : ""}`}
               onClick={onTogglePin}
             />
@@ -260,14 +281,14 @@ export function SettingsView({
 
           <div className="toggle-row">
             <div className="t">
-              <p>Tự chạy khi mở Windows</p>
-              <small>Khởi động cùng hệ thống</small>
+              <p>{t.autostart}</p>
+              <small>{t.autostartHint}</small>
             </div>
             <button
               type="button"
               role="switch"
               aria-checked={snapshot.autostart}
-              aria-label="Tự chạy khi mở Windows"
+              aria-label={t.autostart}
               className={`switch ${snapshot.autostart ? "is-on" : ""}`}
               onClick={onToggleAutostart}
             />
@@ -276,14 +297,14 @@ export function SettingsView({
       </div>
 
       <footer className="settings-footer">
-        <span>Esc để quay lại</span>
+        <span>{t.escBack}</span>
         <button type="button" className="btn-flat" onClick={onHide}>
           <EyeOff
             size={13}
             strokeWidth={1.85}
             style={{ marginRight: 6, verticalAlign: -2 }}
           />
-          Ẩn vào khay
+          {t.hideToTray}
         </button>
       </footer>
     </main>

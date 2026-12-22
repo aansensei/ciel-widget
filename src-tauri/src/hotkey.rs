@@ -3,6 +3,9 @@ use std::str::FromStr;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 
+/// Tried in order when the saved shortcut is already taken at startup.
+const FALLBACK_HOTKEYS: [&str; 2] = ["Ctrl+Alt+C", "Ctrl+Shift+Space"];
+
 pub fn normalize_hotkey(input: &str) -> String {
     input
         .split('+')
@@ -15,10 +18,15 @@ pub fn normalize_hotkey(input: &str) -> String {
 pub fn parse_shortcut(raw: &str) -> Result<Shortcut, String> {
     let normalized = normalize_hotkey(raw);
     if normalized.is_empty() {
-        return Err("Phím tắt không được để trống.".to_string());
+        return Err(crate::lang::tr("Phím tắt không được để trống.", "The hotkey cannot be empty.").to_string());
     }
     Shortcut::from_str(&normalized)
-        .map_err(|_| format!("Phím tắt \"{normalized}\" không hợp lệ. Ví dụ: Ctrl+Alt+Space"))
+        .map_err(|_| {
+            format!(
+                "{}: \"{normalized}\"",
+                crate::lang::tr("Phím tắt không hợp lệ. Ví dụ Ctrl+Alt+Space", "Invalid hotkey. Example Ctrl+Alt+Space")
+            )
+        })
 }
 
 pub fn register_initial(app: &AppHandle, raw: &str) {
@@ -30,13 +38,28 @@ pub fn register_initial(app: &AppHandle, raw: &str) {
             return;
         }
     };
-    if let Err(err) = app.global_shortcut().register(parsed) {
-        *state.hotkey_error.lock().expect("hotkey error poisoned") = Some(format!(
-            "Không đăng ký được phím tắt \"{raw}\" (có thể đang bị app khác dùng): {err}"
-        ));
-    } else {
+    if app.global_shortcut().register(parsed).is_ok() {
         *state.hotkey_error.lock().expect("hotkey error poisoned") = None;
+        return;
     }
+    for fallback in FALLBACK_HOTKEYS {
+        let Ok(shortcut) = parse_shortcut(fallback) else {
+            continue;
+        };
+        if app.global_shortcut().register(shortcut).is_ok() {
+            state.data.lock().expect("state mutex poisoned").hotkey = fallback.to_string();
+            *state.hotkey_error.lock().expect("hotkey error poisoned") = None;
+            let _ = state.save_now();
+            return;
+        }
+    }
+    *state.hotkey_error.lock().expect("hotkey error poisoned") = Some(format!(
+        "{raw} {}",
+        crate::lang::tr(
+            "đang bị app khác dùng. Đổi phím khác trong Cài đặt.",
+            "is taken by another app. Pick another one in Settings."
+        )
+    ));
 }
 
 pub fn update_hotkey(app: &AppHandle, raw: &str) -> Result<String, String> {
@@ -62,12 +85,16 @@ pub fn update_hotkey(app: &AppHandle, raw: &str) -> Result<String, String> {
         let _ = gs.unregister(prev);
     }
 
-    if let Err(err) = gs.register(new_shortcut) {
+    if gs.register(new_shortcut).is_err() {
         if let Some(prev) = prev_shortcut {
             let _ = gs.register(prev);
         }
         return Err(format!(
-            "Không đăng ký được \"{normalized}\" (có thể đang bị app khác dùng): {err}"
+            "{normalized} {}",
+            crate::lang::tr(
+                "đang bị app khác dùng. Chọn phím khác.",
+                "is taken by another app. Pick another one."
+            )
         ));
     }
 
@@ -94,6 +121,7 @@ mod tests {
     fn accepts_default_shortcut() {
         assert!(parse_shortcut("Ctrl+Alt+Space").is_ok());
         assert!(parse_shortcut("Ctrl+Shift+K").is_ok());
+        assert!(FALLBACK_HOTKEYS.iter().all(|k| parse_shortcut(k).is_ok()));
     }
 
     #[test]

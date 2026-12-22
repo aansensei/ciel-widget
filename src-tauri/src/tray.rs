@@ -1,3 +1,4 @@
+use crate::lang::tr;
 use crate::store::ManagedState;
 use crate::window;
 use std::sync::Mutex;
@@ -6,6 +7,9 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Manager, Wry};
 
 pub struct TrayHandles {
+    pub toggle_item: Mutex<Option<MenuItem<Wry>>>,
+    pub settings_item: Mutex<Option<MenuItem<Wry>>>,
+    pub quit_item: Mutex<Option<MenuItem<Wry>>>,
     pub pin_item: Mutex<Option<CheckMenuItem<Wry>>>,
     pub collapse_item: Mutex<Option<CheckMenuItem<Wry>>>,
 }
@@ -13,18 +17,61 @@ pub struct TrayHandles {
 impl Default for TrayHandles {
     fn default() -> Self {
         Self {
+            toggle_item: Mutex::new(None),
+            settings_item: Mutex::new(None),
+            quit_item: Mutex::new(None),
             pin_item: Mutex::new(None),
             collapse_item: Mutex::new(None),
         }
     }
 }
 
+struct Labels {
+    toggle: &'static str,
+    collapse: &'static str,
+    pin: &'static str,
+    settings: &'static str,
+    quit: &'static str,
+}
+
+fn labels() -> Labels {
+    Labels {
+        toggle: tr("Hiện / Ẩn Ciel", "Show / Hide Ciel"),
+        collapse: tr("Thu gọn thành viên", "Collapse to pill"),
+        pin: tr("Ghim trên cùng", "Always on top"),
+        settings: tr("Cài đặt", "Settings"),
+        quit: tr("Thoát", "Quit"),
+    }
+}
+
+pub fn sync_language(app: &AppHandle) {
+    let Some(handles) = app.try_state::<TrayHandles>() else {
+        return;
+    };
+    let text = labels();
+    if let Some(item) = handles.toggle_item.lock().expect("tray toggle poisoned").as_ref() {
+        let _ = item.set_text(text.toggle);
+    }
+    if let Some(item) = handles.collapse_item.lock().expect("tray collapse poisoned").as_ref() {
+        let _ = item.set_text(text.collapse);
+    }
+    if let Some(item) = handles.pin_item.lock().expect("tray pin poisoned").as_ref() {
+        let _ = item.set_text(text.pin);
+    }
+    if let Some(item) = handles.settings_item.lock().expect("tray settings poisoned").as_ref() {
+        let _ = item.set_text(text.settings);
+    }
+    if let Some(item) = handles.quit_item.lock().expect("tray quit poisoned").as_ref() {
+        let _ = item.set_text(text.quit);
+    };
+}
+
 pub fn init(app: &AppHandle, pinned: bool, collapsed: bool) -> tauri::Result<()> {
-    let toggle_item = MenuItem::with_id(app, "toggle", "Hiện / Ẩn Ciel", true, None::<&str>)?;
+    let toggle_item = MenuItem::with_id(app, "toggle", labels().toggle, true, None::<&str>)?;
     let collapse_item = CheckMenuItem::with_id(
         app,
         "collapse",
-        "Thu gọn thành viên",
+        labels().collapse,
         true,
         collapsed,
         None::<&str>,
@@ -32,14 +79,14 @@ pub fn init(app: &AppHandle, pinned: bool, collapsed: bool) -> tauri::Result<()>
     let pin_item = CheckMenuItem::with_id(
         app,
         "pin",
-        "Ghim trên cùng",
+        labels().pin,
         true,
         pinned,
         None::<&str>,
     )?;
-    let settings_item = MenuItem::with_id(app, "settings", "Cài đặt", true, None::<&str>)?;
+    let settings_item = MenuItem::with_id(app, "settings", labels().settings, true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let quit_item = MenuItem::with_id(app, "quit", "Thoát", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", labels().quit, true, None::<&str>)?;
 
     let menu = Menu::with_items(
         app,
@@ -54,6 +101,9 @@ pub fn init(app: &AppHandle, pinned: bool, collapsed: bool) -> tauri::Result<()>
     )?;
 
     let handles = app.state::<TrayHandles>();
+    *handles.toggle_item.lock().expect("tray toggle poisoned") = Some(toggle_item);
+    *handles.settings_item.lock().expect("tray settings poisoned") = Some(settings_item);
+    *handles.quit_item.lock().expect("tray quit poisoned") = Some(quit_item);
     *handles.pin_item.lock().expect("tray pin poisoned") = Some(pin_item);
     *handles.collapse_item.lock().expect("tray collapse poisoned") = Some(collapse_item);
 
@@ -80,14 +130,7 @@ pub fn init(app: &AppHandle, pinned: bool, collapsed: bool) -> tauri::Result<()>
                 let _ = window::set_pinned(app, next);
             }
             "settings" => window::open_settings(app),
-            "quit" => {
-                if let Some(win) = window::main_window(app) {
-                    let state = app.state::<ManagedState>();
-                    window::capture_current_position(&win, &state);
-                    let _ = state.save_now();
-                }
-                app.exit(0);
-            }
+            "quit" => window::quit(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {

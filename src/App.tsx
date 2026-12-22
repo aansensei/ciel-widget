@@ -22,6 +22,7 @@ import {
   Shuffle,
   Terminal,
   Trash2,
+  X,
 } from "lucide-react";
 import { CielLogo, CrystalDefs, HeroScene } from "./components/CrystalArt";
 import { SettingsView } from "./components/SettingsView";
@@ -35,18 +36,7 @@ import {
   type Quota,
   type ThemeMode,
 } from "./types";
-
-const DAY_NAMES = [
-  "Chủ Nhật",
-  "Thứ Hai",
-  "Thứ Ba",
-  "Thứ Tư",
-  "Thứ Năm",
-  "Thứ Sáu",
-  "Thứ Bảy",
-];
-
-const SHORT_DAYS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+import { STRINGS, windowLabel, type Language, type Strings } from "./i18n";
 
 const EMPTY_DEADLINES: DeadlinesView = {
   hasFeedUrl: false,
@@ -55,23 +45,23 @@ const EMPTY_DEADLINES: DeadlinesView = {
   items: [],
 };
 
-function formatClock(now: Date): string {
-  const day = DAY_NAMES[now.getDay()];
+function formatClock(now: Date, t: Strings): string {
+  const day = t.days[now.getDay()];
   const hh = String(now.getHours()).padStart(2, "0");
   const mm = String(now.getMinutes()).padStart(2, "0");
   return `${day} ${hh}:${mm}`;
 }
 
-function formatDateBadge(dateKey: string): { day: string; weekday: string } {
+function formatDateBadge(dateKey: string, t: Strings): { day: string; weekday: string } {
   const parts = dateKey.split("-").map(Number);
   if (parts.length !== 3 || parts.some(Number.isNaN)) {
     return { day: "--", weekday: "" };
   }
   const d = new Date(parts[0], parts[1] - 1, parts[2]);
-  return { day: String(parts[2]), weekday: SHORT_DAYS[d.getDay()] ?? "" };
+  return { day: String(parts[2]), weekday: t.shortDays[d.getDay()] ?? "" };
 }
 
-function formatRelative(dueAt: number, nowSecs: number): {
+function formatRelative(dueAt: number, nowSecs: number, t: Strings): {
   big: string;
   unit: string;
   short: string;
@@ -83,29 +73,29 @@ function formatRelative(dueAt: number, nowSecs: number): {
     if (overdueHours < 48) {
       return {
         big: String(overdueHours),
-        unit: "giờ quá hạn",
-        short: "quá hạn",
+        unit: t.hoursOverdue,
+        short: t.overdue,
         urgent: true,
       };
     }
     const overdueDays = Math.round(overdueHours / 24);
     return {
       big: String(overdueDays),
-      unit: "ngày quá hạn",
-      short: "quá hạn",
+      unit: t.daysOverdue,
+      short: t.overdue,
       urgent: true,
     };
   }
   if (diff < 3600) {
     const mins = Math.max(1, Math.ceil(diff / 60));
-    return { big: String(mins), unit: "phút nữa", short: `${mins} phút`, urgent: true };
+    return { big: String(mins), unit: t.minutesLeft, short: t.minutes(mins), urgent: true };
   }
   if (diff < 24 * 3600) {
     const hours = Math.max(1, Math.round(diff / 3600));
-    return { big: String(hours), unit: "giờ nữa", short: `${hours} giờ`, urgent: true };
+    return { big: String(hours), unit: t.hoursLeft, short: t.hours(hours), urgent: true };
   }
   const days = Math.round(diff / (24 * 3600));
-  return { big: String(days), unit: "ngày nữa", short: `${days} ngày`, urgent: false };
+  return { big: String(days), unit: t.daysLeft, short: t.days_(days), urgent: false };
 }
 
 function formatShortTime(ts: number | null): string {
@@ -126,28 +116,28 @@ function formatResetTime(ts: number | null): string {
   return `reset ${hh}:${mm} ${dd}/${mo}`;
 }
 
-function summarizeQuota(quota: Quota | undefined): {
+function summarizeQuota(quota: Quota | undefined, language: Language): {
   remaining: number | null;
   low: boolean;
   stale: boolean;
   tooltip: string;
 } {
+  const t = STRINGS[language];
   if (!quota || quota.windows.length === 0) {
     const statusText =
       quota?.status === "not_installed"
-        ? "Chưa cài hoặc chưa gắn status line"
+        ? t.notInstalled
         : quota?.status === "not_logged_in"
-          ? "Chưa đăng nhập"
-          : "Chưa có dữ liệu";
+          ? t.notLoggedIn
+          : t.noData;
     return { remaining: null, low: false, stale: false, tooltip: statusText };
   }
 
   const parts = quota.windows.map((w) => {
     const rem = Math.max(0, Math.min(100, 100 - w.usedPercent));
     const reset = formatResetTime(w.resetsAt);
-    return reset
-      ? `${w.label}: còn ${Math.round(rem)}% (${reset})`
-      : `${w.label}: còn ${Math.round(rem)}%`;
+    const line = t.remaining(windowLabel(w.label, language), Math.round(rem));
+    return reset ? `${line} (${reset})` : line;
   });
   const bottleneck = quota.windows.reduce((min, w) => {
     const rem = Math.max(0, Math.min(100, 100 - w.usedPercent));
@@ -155,9 +145,9 @@ function summarizeQuota(quota: Quota | undefined): {
   }, 100);
   const stale = quota.status === "stale";
   const updated = quota.fetchedAt
-    ? `cập nhật ${formatShortTime(Math.floor(quota.fetchedAt / 1000))}`
+    ? t.updatedAt(formatShortTime(Math.floor(quota.fetchedAt / 1000)))
     : "";
-  const tail = [stale ? "số liệu cũ (>30 phút)" : "", updated]
+  const tail = [stale ? t.staleData : "", updated]
     .filter(Boolean)
     .join(", ");
   const tooltip = tail ? `${parts.join(" | ")} | ${tail}` : parts.join(" | ");
@@ -169,29 +159,29 @@ function summarizeQuota(quota: Quota | undefined): {
   };
 }
 
-function formatPastRelative(ts: number | null, nowSecs: number): string {
+function formatPastRelative(ts: number | null, nowSecs: number, t: Strings): string {
   if (!ts) return "";
   const diff = Math.max(0, nowSecs - ts);
   if (diff < 3600) {
     const mins = Math.max(1, Math.floor(diff / 60));
-    return `${mins} phút`;
+    return t.minutes(mins);
   }
   if (diff < 24 * 3600) {
-    return `${Math.floor(diff / 3600)} giờ`;
+    return t.hours(Math.floor(diff / 3600));
   }
   const days = Math.floor(diff / (24 * 3600));
-  if (days === 1) return "hôm qua";
-  return `${days} ngày`;
+  if (days === 1) return t.yesterday;
+  return t.days_(days);
 }
 
-function projectSubtitle(p: ProjectView): string {
+function projectSubtitle(p: ProjectView, t: Strings): string {
   if (p.nextStep && p.nextStep.trim()) return p.nextStep;
   if (p.git?.isRepo) {
-    if (p.git.dirtyFiles > 0) return `${p.git.dirtyFiles} file chưa commit`;
+    if (p.git.dirtyFiles > 0) return t.uncommitted(p.git.dirtyFiles);
     if (p.git.lastCommit) return p.git.lastCommit;
-    return "Repo sạch";
+    return t.cleanRepo;
   }
-  return p.folder ?? "Chưa gắn thư mục";
+  return p.folder ?? t.noFolder;
 }
 
 const EMPTY_NEXT: NextActionResponse = {
@@ -293,7 +283,13 @@ export function App() {
   }, []);
 
   const nowSecs = Math.floor(nowDate.getTime() / 1000);
-  const clock = useMemo(() => formatClock(nowDate), [nowDate]);
+  const language: Language = snapshot?.language ?? "vi";
+  const t = STRINGS[language];
+  const clock = useMemo(() => formatClock(nowDate, t), [nowDate, t]);
+
+  useEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
 
   useEffect(() => {
     if (!snapshot) return;
@@ -301,6 +297,16 @@ export function App() {
       .then((res) => setNextState(res))
       .catch(() => {});
   }, [snapshot, deadlines, quotas, projects, skipIndex]);
+
+  const handleLanguageChange = useCallback(async (next: Language) => {
+    setHotkeyFeedback(null);
+    setCanvasFeedback(null);
+    try {
+      await invoke("set_language", { language: next });
+    } catch {
+      // Event keeps state authoritative
+    }
+  }, []);
 
   const heroAction = nextState.action;
 
@@ -354,11 +360,11 @@ export function App() {
     setHotkeyFeedback(null);
     try {
       const saved = await invoke<string>("set_hotkey", { hotkeyStr: hotkey });
-      setHotkeyFeedback({ kind: "ok", text: `Đã lưu phím tắt: ${saved}` });
+      setHotkeyFeedback({ kind: "ok", text: t.hotkeySaved(saved) });
     } catch (err) {
       setHotkeyFeedback({ kind: "error", text: String(err) });
     }
-  }, []);
+  }, [t]);
 
   const handleSaveCanvasUrl = useCallback(async (url: string) => {
     setCanvasFeedback(null);
@@ -367,23 +373,23 @@ export function App() {
       setDeadlines(next);
       setCanvasFeedback({
         kind: "ok",
-        text: `Đã kết nối và tải ${next.items.length} mục.`,
+        text: t.connected(next.items.length),
       });
     } catch (err) {
       setCanvasFeedback({ kind: "error", text: String(err) });
     }
-  }, []);
+  }, [t]);
 
   const handleClearCanvasUrl = useCallback(async () => {
     setCanvasFeedback(null);
     try {
       const next = await invoke<DeadlinesView>("clear_canvas_url");
       setDeadlines(next);
-      setCanvasFeedback({ kind: "ok", text: "Đã xóa link Canvas." });
+      setCanvasFeedback({ kind: "ok", text: t.linkRemoved });
     } catch (err) {
       setCanvasFeedback({ kind: "error", text: String(err) });
     }
-  }, []);
+  }, [t]);
 
   const handleRefreshDeadlines = useCallback(async () => {
     setCanvasFeedback(null);
@@ -392,12 +398,12 @@ export function App() {
       setDeadlines(next);
       setCanvasFeedback({
         kind: "ok",
-        text: `Đã tải lại ${next.items.length} mục.`,
+        text: t.reloaded(next.items.length),
       });
     } catch (err) {
       setCanvasFeedback({ kind: "error", text: String(err) });
     }
-  }, []);
+  }, [t]);
 
   const handleRefreshQuotas = useCallback(async () => {
     setRefreshingQuotas(true);
@@ -511,12 +517,12 @@ export function App() {
 
   const heroRel =
     heroAction && heroAction.dueAt !== null
-      ? formatRelative(heroAction.dueAt, nowSecs)
+      ? formatRelative(heroAction.dueAt, nowSecs, t)
       : null;
   const heroSubtitleParts = [
     heroAction?.subtitle ?? heroAction?.reason ?? "",
     nextState.suggestedTool
-      ? `nên dùng ${nextState.suggestedTool.label}`
+      ? t.useTool(nextState.suggestedTool.label)
       : "",
   ].filter(Boolean);
 
@@ -534,15 +540,15 @@ export function App() {
                   {heroRel.short}
                 </strong>
               ) : heroAction ? (
-                <small>đang dở</small>
+                <small>{t.inProgressLower}</small>
               ) : (
-                <small>Chưa có hạn</small>
+                <small>{t.noDeadline}</small>
               )}
             </div>
             <button
               type="button"
               className="pill-btn"
-              aria-label="Mở rộng"
+              aria-label={t.expand}
               onClick={handleToggleCollapse}
             >
               <Maximize2 size={14} strokeWidth={1.85} />
@@ -562,6 +568,7 @@ export function App() {
           deadlines={deadlines}
           onBack={() => setView("home")}
           onThemeChange={handleThemeChange}
+          onLanguageChange={handleLanguageChange}
           onTogglePin={handleTogglePin}
           onToggleAutostart={handleToggleAutostart}
           onSaveHotkey={handleSaveHotkey}
@@ -591,8 +598,8 @@ export function App() {
             <button
               type="button"
               className="icon-btn"
-              aria-label="Cài đặt"
-              title="Cài đặt"
+              aria-label={t.settings}
+              title={t.settings}
               onClick={() => {
                 setHotkeyFeedback(null);
                 setCanvasFeedback(null);
@@ -604,8 +611,8 @@ export function App() {
             <button
               type="button"
               className={`icon-btn ${snapshot.pinned ? "is-active" : ""}`}
-              aria-label={snapshot.pinned ? "Bỏ ghim" : "Ghim trên cùng"}
-              title={snapshot.pinned ? "Bỏ ghim" : "Ghim trên cùng"}
+              aria-label={snapshot.pinned ? t.unpin : t.pin}
+              title={snapshot.pinned ? t.unpin : t.pin}
               aria-pressed={snapshot.pinned}
               onClick={handleTogglePin}
             >
@@ -618,11 +625,20 @@ export function App() {
             <button
               type="button"
               className="icon-btn"
-              aria-label="Thu gọn"
-              title="Thu gọn"
+              aria-label={t.collapse}
+              title={t.collapse}
               onClick={handleToggleCollapse}
             >
               <Minimize2 size={15} strokeWidth={1.75} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={t.quit}
+              title={t.quit}
+              onClick={() => void invoke("quit_app")}
+            >
+              <X size={16} strokeWidth={1.85} />
             </button>
           </div>
 
@@ -636,7 +652,7 @@ export function App() {
                   </div>
                 ) : (
                   <div className="count">
-                    <strong>Đang dở</strong>
+                    <strong>{t.inProgress}</strong>
                   </div>
                 )}
                 <h1 title={heroAction.title}>{heroAction.title}</h1>
@@ -647,17 +663,15 @@ export function App() {
             ) : (
               <>
                 <div className="count">
-                  <strong>Sẵn sàng</strong>
+                  <strong>{t.allClear}</strong>
                 </div>
                 <h1>
-                  {deadlines.hasFeedUrl
-                    ? "Không còn hạn gần"
-                    : "Chưa có hạn sắp tới"}
+                  {deadlines.hasFeedUrl ? t.nothingSoon : t.noUpcoming}
                 </h1>
                 <p className="sub">
                   {deadlines.hasFeedUrl
-                    ? `Cập nhật ${formatShortTime(deadlines.fetchedAt)}`
-                    : `Phím tắt ${snapshot.hotkey}`}
+                    ? t.updated(formatShortTime(deadlines.fetchedAt))
+                    : t.hotkeyIs(snapshot.hotkey)}
                 </p>
               </>
             )}
@@ -667,15 +681,15 @@ export function App() {
         <div className="acts">
           <button type="button" className="go" onClick={() => void handlePrimaryAction()}>
             {heroAction && (heroAction.url || heroAction.folder)
-              ? "Mở đồ làm"
-              : "Cài đặt"}
+              ? t.openWork
+              : t.settings}
             <kbd>Enter</kbd>
           </button>
           <button
             type="button"
             className="alt"
-            aria-label="Cái khác"
-            title="Cái khác"
+            aria-label={t.another}
+            title={t.another}
             disabled={nextState.totalCandidates <= 1}
             onClick={handleNextCandidate}
           >
@@ -697,7 +711,7 @@ export function App() {
               <span>
                 {deadlines.error}
                 {deadlines.fetchedAt
-                  ? ` (dữ liệu lúc ${formatShortTime(deadlines.fetchedAt)})`
+                  ? t.dataFrom(formatShortTime(deadlines.fetchedAt))
                   : ""}
               </span>
             </div>
@@ -705,7 +719,7 @@ export function App() {
 
           <section>
             <div className="section-head">
-              <h2 className="section-title">Sau đó</h2>
+              <h2 className="section-title">{t.next}</h2>
               {deadlines.fetchedAt && (
                 <span className="section-meta">
                   {formatShortTime(deadlines.fetchedAt)}
@@ -715,8 +729,8 @@ export function App() {
 
             {upcomingItems.length > 0 ? (
               upcomingItems.slice(0, 12).map((item) => {
-                const badge = formatDateBadge(item.dateKey);
-                const rel = formatRelative(item.dueAt, nowSecs);
+                const badge = formatDateBadge(item.dateKey, t);
+                const rel = formatRelative(item.dueAt, nowSecs, t);
                 return (
                   <div
                     className={`row ${rel.urgent ? "is-urgent" : ""}`}
@@ -730,14 +744,14 @@ export function App() {
                       <p title={item.title}>{item.title}</p>
                       <small>
                         {item.course ??
-                          (item.kind === "assignment" ? "Bài tập" : "Sự kiện")}
+                          (item.kind === "assignment" ? t.assignment : t.event)}
                       </small>
                     </div>
                     <span className="when">{rel.short}</span>
                     <button
                       type="button"
                       className="tick-btn"
-                      aria-label={`Đánh dấu xong ${item.title}`}
+                      aria-label={t.markDone(item.title)}
                       onClick={() => void handleToggleCompleted(item.uid)}
                     >
                       <Diamond size={14} strokeWidth={1.75} />
@@ -751,18 +765,9 @@ export function App() {
                   <CalendarClock size={15} strokeWidth={1.75} />
                 </span>
                 <div className="t">
-                  <p>
-                    {deadlines.hasFeedUrl
-                      ? "Không còn lịch khác"
-                      : "Chưa kết nối Canvas"}
-                  </p>
-                  <small>
-                    {deadlines.hasFeedUrl
-                      ? "Đã cập nhật mới nhất"
-                      : "Dán link Calendar Feed trong Cài đặt"}
-                  </small>
+                  <p>{deadlines.hasFeedUrl ? t.nothingElse : t.noCanvas}</p>
+                  <small>{deadlines.hasFeedUrl ? t.upToDate : t.pasteFeed}</small>
                 </div>
-                <span className="when">trống</span>
               </div>
             )}
 
@@ -778,11 +783,11 @@ export function App() {
                   ) : (
                     <ChevronRight size={13} strokeWidth={1.85} />
                   )}
-                  Đã xong ({doneItems.length})
+                  {t.done(doneItems.length)}
                 </button>
                 {showDone &&
                   doneItems.map((item) => {
-                    const badge = formatDateBadge(item.dateKey);
+                    const badge = formatDateBadge(item.dateKey, t);
                     return (
                       <div className="row is-done" key={item.uid}>
                         <span className="date">
@@ -791,12 +796,12 @@ export function App() {
                         </span>
                         <div className="t">
                           <p title={item.title}>{item.title}</p>
-                          <small>{item.course ?? "Đã đánh dấu"}</small>
+                          <small>{item.course ?? t.marked}</small>
                         </div>
                         <button
                           type="button"
                           className="tick-btn is-checked"
-                          aria-label={`Bỏ đánh dấu ${item.title}`}
+                          aria-label={t.unmark(item.title)}
                           onClick={() => void handleToggleCompleted(item.uid)}
                         >
                           <Check size={14} strokeWidth={2.2} />
@@ -809,7 +814,7 @@ export function App() {
           </section>
 
           <section>
-            <h2 className="section-title">Đang dở</h2>
+            <h2 className="section-title">{t.inProgress}</h2>
             {projectError && (
               <div className="notice" role="alert" style={{ margin: "0 8px 6px" }}>
                 <AlertCircle size={14} strokeWidth={1.85} />
@@ -837,12 +842,12 @@ export function App() {
                       </span>
                       <div className="t">
                         <p title={proj.name}>{proj.name}</p>
-                        <small title={projectSubtitle(proj)}>
-                          {projectSubtitle(proj)}
+                        <small title={projectSubtitle(proj, t)}>
+                          {projectSubtitle(proj, t)}
                         </small>
                       </div>
                       <span className="when">
-                        {formatPastRelative(proj.lastModifiedAt, nowSecs)}
+                        {formatPastRelative(proj.lastModifiedAt, nowSecs, t)}
                       </span>
                     </button>
                     {isOpen && (
@@ -852,18 +857,18 @@ export function App() {
                             <button
                               type="button"
                               className="chip-btn"
-                              aria-label="Mở thư mục"
+                              aria-label={t.openFolder}
                               onClick={() =>
                                 void handleOpenProject(proj.id, "folder")
                               }
                             >
                               <FolderOpen size={12} strokeWidth={1.85} />
-                              Thư mục
+                              {t.folder}
                             </button>
                             <button
                               type="button"
                               className="chip-btn"
-                              aria-label="Mở editor"
+                              aria-label={t.openEditor}
                               onClick={() =>
                                 void handleOpenProject(proj.id, "editor")
                               }
@@ -874,7 +879,7 @@ export function App() {
                             <button
                               type="button"
                               className="chip-btn"
-                              aria-label="Mở terminal"
+                              aria-label={t.openTerminal}
                               onClick={() =>
                                 void handleOpenProject(proj.id, "terminal")
                               }
@@ -888,7 +893,7 @@ export function App() {
                           <button
                             type="button"
                             className="chip-btn"
-                            aria-label="Mở link"
+                            aria-label={t.openLink}
                             onClick={() =>
                               void handleOpenProject(proj.id, "link")
                             }
@@ -900,7 +905,7 @@ export function App() {
                         <button
                           type="button"
                           className="chip-btn is-danger"
-                          aria-label={`Xóa ${proj.name}`}
+                          aria-label={t.remove(proj.name)}
                           onClick={() => void handleRemoveProject(proj.id)}
                         >
                           <Trash2 size={12} strokeWidth={1.85} />
@@ -916,10 +921,9 @@ export function App() {
                   <Folder size={15} strokeWidth={1.75} />
                 </span>
                 <div className="t">
-                  <p>Chưa có việc đang dở</p>
-                  <small>Kéo thả thư mục vào cửa sổ này</small>
+                  <p>{t.noProjects}</p>
+                  <small>{t.dropFolder}</small>
                 </div>
-                <span className="when">trống</span>
               </div>
             )}
           </section>
@@ -927,12 +931,12 @@ export function App() {
 
         <div className="quota">
           <div className="quota-head">
-            <h2 className="section-title">Quota còn lại</h2>
+            <h2 className="section-title">{t.quotaLeft}</h2>
             <button
               type="button"
               className="mini-icon-btn"
-              aria-label="Cập nhật quota"
-              title="Cập nhật quota"
+              aria-label={t.refreshQuota}
+              title={t.refreshQuota}
               disabled={refreshingQuotas}
               onClick={() => void handleRefreshQuotas()}
             >
@@ -941,7 +945,7 @@ export function App() {
           </div>
           {QUOTA_ORDER.map((provider) => {
             const q = quotas.find((item) => item.provider === provider);
-            const info = summarizeQuota(q);
+            const info = summarizeQuota(q, language);
             const filled =
               info.remaining === null
                 ? 0
@@ -961,7 +965,7 @@ export function App() {
                 <span
                   className={`q-val ${info.remaining !== null ? "is-num" : ""}`}
                 >
-                  {info.remaining !== null ? `${info.remaining}%` : "chưa có"}
+                  {info.remaining !== null ? `${info.remaining}%` : t.none}
                 </span>
               </div>
             );

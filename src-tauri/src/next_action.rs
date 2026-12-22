@@ -82,9 +82,9 @@ pub fn rank_next_actions(
     for d in urgent_deadlines {
         let diff = d.due_at - now_secs;
         let reason = if diff < 0 {
-            "Đã quá hạn".to_string()
+            crate::lang::tr("Đã quá hạn", "Overdue").to_string()
         } else {
-            "Còn dưới 24 giờ".to_string()
+            crate::lang::tr("Còn dưới 24 giờ", "Less than 24 hours left").to_string()
         };
         out.push(NextAction {
             kind: NextActionKind::Deadline,
@@ -105,7 +105,7 @@ pub fn rank_next_actions(
             id: d.uid.clone(),
             title: d.title.clone(),
             subtitle: d.course.clone(),
-            reason: "Hạn trong 3 ngày".to_string(),
+            reason: crate::lang::tr("Hạn trong 3 ngày", "Due within 3 days").to_string(),
             urgent: false,
             due_at: Some(d.due_at),
             folder: None,
@@ -121,7 +121,11 @@ pub fn rank_next_actions(
             .or_else(|| {
                 p.git.as_ref().and_then(|g| {
                     if g.dirty_files > 0 {
-                        Some(format!("{} file chưa commit", g.dirty_files))
+                        Some(format!(
+                            "{} {}",
+                            g.dirty_files,
+                            crate::lang::tr("file chưa commit", "uncommitted files")
+                        ))
                     } else {
                         g.last_commit.clone()
                     }
@@ -132,7 +136,7 @@ pub fn rank_next_actions(
             id: p.id.clone(),
             title: p.name.clone(),
             subtitle,
-            reason: "Việc đang dở sửa gần nhất".to_string(),
+            reason: crate::lang::tr("Việc đang dở sửa gần nhất", "Most recently edited work").to_string(),
             urgent: false,
             due_at: p.due_at,
             folder: p.folder.clone(),

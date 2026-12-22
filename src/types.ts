@@ -1,3 +1,5 @@
+import type { Language } from "./i18n";
+
 export type ThemeMode = "dark" | "light";
 
 export interface WindowPos {
@@ -7,6 +9,7 @@ export interface WindowPos {
 
 export interface AppSnapshot {
   theme: ThemeMode;
+  language: Language;
   pinned: boolean;
   collapsed: boolean;
   hotkey: string;

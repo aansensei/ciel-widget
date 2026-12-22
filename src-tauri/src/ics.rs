@@ -329,7 +329,7 @@ pub fn parse_ics_feed(
     let mut seen_ids = HashSet::new();
 
     for cal_res in parser {
-        let cal = cal_res.map_err(|e| format!("Không parse được file ICS: {e}"))?;
+        let cal = cal_res.map_err(|e| format!("{}: {e}", crate::lang::tr("Không parse được file ICS", "Could not parse the ICS file")))?;
         for ev in cal.events {
             let base_uid = get_prop(&ev, "UID")
                 .and_then(|p| p.value.as_deref())
@@ -343,7 +343,7 @@ pub fn parse_ics_feed(
 
             let raw_summary = get_prop(&ev, "SUMMARY")
                 .and_then(|p| p.value.as_deref())
-                .unwrap_or("(Không có tên)");
+                .unwrap_or(crate::lang::tr("(Không có tên)", "(Untitled)"));
             let (title, course) = split_summary_course(raw_summary);
             let kind = classify_uid(&base_uid);
 
@@ -415,7 +415,7 @@ pub fn parse_ics_feed(
 
 pub fn fetch_ics_text(url: &str) -> Result<String, String> {
     if !crate::secrets::is_valid_https_url(url) {
-        return Err("Chỉ nhận link Calendar Feed bắt đầu bằng https://".to_string());
+        return Err(crate::lang::tr("Chỉ nhận link Calendar Feed bắt đầu bằng https://", "Only Calendar Feed links starting with https:// are accepted").to_string());
     }
     let agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(25)))
@@ -424,13 +424,13 @@ pub fn fetch_ics_text(url: &str) -> Result<String, String> {
     let mut resp = agent
         .get(url)
         .call()
-        .map_err(|_| "Không tải được lịch Canvas (kiểm tra mạng hoặc link feed)".to_string())?;
+        .map_err(|_| crate::lang::tr("Không tải được lịch Canvas (kiểm tra mạng hoặc link feed)", "Could not download the Canvas calendar (check your network or the feed link)").to_string())?;
     let body = resp
         .body_mut()
         .with_config()
         .limit(MAX_ICS_BYTES)
         .read_to_string()
-        .map_err(|_| "Không đọc được nội dung lịch Canvas".to_string())?;
+        .map_err(|_| crate::lang::tr("Không đọc được nội dung lịch Canvas", "Could not read the Canvas calendar").to_string())?;
     Ok(body)
 }
 
@@ -444,22 +444,22 @@ pub fn load_cache(path: &Path) -> DeadlinesCache {
 pub fn save_cache_atomic(path: &Path, cache: &DeadlinesCache) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
-            .map_err(|e| format!("Không tạo được thư mục dữ liệu: {e}"))?;
+            .map_err(|e| format!("{}: {e}", crate::lang::tr("Không tạo được thư mục dữ liệu", "Could not create the data folder")))?;
     }
     let payload = serde_json::to_vec_pretty(cache)
-        .map_err(|e| format!("Không mã hóa được cache lịch: {e}"))?;
+        .map_err(|e| format!("{}: {e}", crate::lang::tr("Không mã hóa được cache lịch", "Could not encode the calendar cache")))?;
     let tmp = path.with_extension("json.tmp");
     {
         let mut file =
-            File::create(&tmp).map_err(|e| format!("Không tạo được file cache tạm: {e}"))?;
+            File::create(&tmp).map_err(|e| format!("{}: {e}", crate::lang::tr("Không tạo được file cache tạm", "Could not create the temporary cache file")))?;
         file.write_all(&payload)
-            .map_err(|e| format!("Không ghi được cache tạm: {e}"))?;
+            .map_err(|e| format!("{}: {e}", crate::lang::tr("Không ghi được cache tạm", "Could not write the temporary cache")))?;
         file.sync_all()
-            .map_err(|e| format!("Không đồng bộ được cache tạm: {e}"))?;
+            .map_err(|e| format!("{}: {e}", crate::lang::tr("Không đồng bộ được cache tạm", "Could not flush the temporary cache")))?;
     }
     fs::rename(&tmp, path).map_err(|e| {
         let _ = fs::remove_file(&tmp);
-        format!("Không lưu được cache lịch: {e}")
+        format!("{}: {e}", crate::lang::tr("Không lưu được cache lịch", "Could not save the calendar cache"))
     })
 }
 

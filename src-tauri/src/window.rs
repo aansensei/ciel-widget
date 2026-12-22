@@ -65,6 +65,16 @@ pub fn hide_and_flush(app: &AppHandle, window: &WebviewWindow) {
     let _ = window.hide();
 }
 
+/// Saves position and state, then ends the process.
+pub fn quit(app: &AppHandle) {
+    if let Some(win) = main_window(app) {
+        let state = app.state::<ManagedState>();
+        capture_current_position(&win, &state);
+        let _ = state.save_now();
+    }
+    app.exit(0);
+}
+
 pub fn capture_current_position(window: &WebviewWindow, state: &ManagedState) {
     if let Ok(pos) = window.outer_position() {
         let wp = WindowPos { x: pos.x, y: pos.y };
@@ -80,7 +90,7 @@ pub fn set_pinned(app: &AppHandle, pinned: bool) -> Result<bool, String> {
     if let Some(window) = main_window(app) {
         window
             .set_always_on_top(pinned)
-            .map_err(|e| format!("Không đổi được chế độ ghim: {e}"))?;
+            .map_err(|e| format!("{}: {e}", crate::lang::tr("Không đổi được chế độ ghim", "Could not change always on top")))?;
     }
     {
         let mut data = state.data.lock().expect("state mutex poisoned");
@@ -103,7 +113,7 @@ pub fn set_collapsed(app: &AppHandle, collapsed: bool) -> Result<bool, String> {
         let size = logical_size_for(collapsed);
         window
             .set_size(Size::Logical(size))
-            .map_err(|e| format!("Không đổi được kích thước cửa sổ: {e}"))?;
+            .map_err(|e| format!("{}: {e}", crate::lang::tr("Không đổi được kích thước cửa sổ", "Could not resize the window")))?;
         if let Some(pos) = current_pos {
             let clamped = clamp_to_visible_monitor(&window, pos, collapsed);
             let _ = window.set_position(PhysicalPosition::new(clamped.x, clamped.y));
