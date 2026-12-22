@@ -9,7 +9,9 @@ A Windows desktop widget for lazy people: your Canvas deadlines, the work you le
 * **Deadlines** from your Canvas Calendar Feed (ICS), refreshed every 30 minutes, with check off.
 * **Work in progress**: drop a folder onto the window to track it, see its last commit and uncommitted files, and open it in your editor or terminal.
 * **What now?** ranks overdue and near deadlines first, then your most recently edited project, and suggests the AI tool with the most quota left.
-* **AI quota** for Codex, Antigravity and Claude Code.
+* **AI quota** for Codex, Antigravity and Claude Code. Hourly and weekly tabs with reset times.
+* **Finished runs.** Shows when Claude Code, Codex or Antigravity finish, fail or wait for you.
+* **Three sizes.** Large, medium or small, and you pick which parts are shown.
 * **English and Vietnamese**, switchable in Settings.
 * Tray icon, global hotkey, collapsed pill mode, always on top, start with Windows, dark and light themes.
 
@@ -24,6 +26,13 @@ The default hotkey is `Ctrl+Alt+Space`. If another app already owns it, Ciel fal
 | Claude Code | `claude -p /usage`, no model call | Claude Code signed in with a Pro or Max plan |
 
 If Claude Code is signed in with an API key instead, Ciel can only read the numbers from the status line: set `statusLine.command` in `~/.claude/settings.json` to `ciel.exe --claude-statusline`.
+
+## Finished run alerts
+
+* **Claude Code and Antigravity:** turn them on in Settings. Ciel adds a Stop hook to that tool's own settings file and keeps a copy of the previous file beside it. Turning it off removes only Ciel's entry.
+* **Codex:** nothing to set up, Ciel reads its local session files.
+* Only the folder name, the outcome and the time are kept, never conversation text.
+* ChatGPT on the web has no way to report, so it is not covered.
 
 ## Install
 
