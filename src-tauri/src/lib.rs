@@ -967,6 +967,11 @@ fn set_widget_size(app: AppHandle, size: WidgetSize) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn set_settings_open(app: AppHandle, open: bool) -> Result<(), String> {
+    window::set_settings_open(&app, open)
+}
+
+#[tauri::command]
 fn set_section_visible(
     app: AppHandle,
     state: tauri::State<'_, ManagedState>,
@@ -1184,6 +1189,7 @@ pub fn run() {
             dismiss_agents,
             set_auto_projects,
             set_widget_size,
+            set_settings_open,
             set_section_visible,
             set_quota_tab,
             clear_link_feed,

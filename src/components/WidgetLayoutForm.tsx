@@ -7,6 +7,7 @@ export function WidgetLayoutForm({ snapshot, t }: { snapshot: AppSnapshot; t: St
     large: t.sizeLarge,
     medium: t.sizeMedium,
     small: t.sizeSmall,
+    mini: t.sizeMini,
   };
   const sectionNames: Record<Section, string> = {
     action: t.secAction,
@@ -20,7 +21,7 @@ export function WidgetLayoutForm({ snapshot, t }: { snapshot: AppSnapshot; t: St
     <>
       <div className="field">
         <span className="field-label">{t.sizeLabel}</span>
-        <div className="segmented is-three" role="radiogroup" aria-label={t.sizeLabel}>
+        <div className="segmented is-four" role="radiogroup" aria-label={t.sizeLabel}>
           {WIDGET_SIZES.map((size) => (
             <button
               key={size}
@@ -36,29 +37,33 @@ export function WidgetLayoutForm({ snapshot, t }: { snapshot: AppSnapshot; t: St
         </div>
       </div>
 
-      <div className="field">
-        <span className="field-label">{t.showLabel}</span>
-        <div className="card">
-          {SECTIONS.map((section) => {
-            const visible = !snapshot.hiddenSections.includes(section);
-            return (
-              <div className="toggle-row" key={section}>
-                <div className="t">
-                  <p>{sectionNames[section]}</p>
+      {snapshot.widgetSize === "mini" ? (
+        <p className="field-msg">{t.sizeMiniHint}</p>
+      ) : (
+        <div className="field">
+          <span className="field-label">{t.showLabel}</span>
+          <div className="card">
+            {SECTIONS.map((section) => {
+              const visible = !snapshot.hiddenSections.includes(section);
+              return (
+                <div className="toggle-row" key={section}>
+                  <div className="t">
+                    <p>{sectionNames[section]}</p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={visible}
+                    aria-label={sectionNames[section]}
+                    className={`switch ${visible ? "is-on" : ""}`}
+                    onClick={() => void invoke("set_section_visible", { section, visible: !visible })}
+                  />
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={visible}
-                  aria-label={sectionNames[section]}
-                  className={`switch ${visible ? "is-on" : ""}`}
-                  onClick={() => void invoke("set_section_visible", { section, visible: !visible })}
-                />
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
-      </div>
+      )}
     </>
   );
 }

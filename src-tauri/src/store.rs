@@ -34,6 +34,8 @@ pub enum WidgetSize {
     Large,
     Medium,
     Small,
+    /// Square AI quota widget.
+    Mini,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

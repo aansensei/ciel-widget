@@ -144,6 +144,10 @@ const vi = {
   sizeLarge: "Lớn",
   sizeMedium: "Vừa",
   sizeSmall: "Nhỏ",
+  sizeMini: "Rất nhỏ",
+  sizeMiniHint: "Cỡ rất nhỏ chỉ hiện quota AI.",
+  miniHourly: "Giờ",
+  miniWeekly: "Tuần",
   showLabel: "Hiện trên widget",
   secAction: "Làm gì giờ",
 
@@ -326,6 +330,10 @@ const en: Strings = {
   sizeLarge: "Large",
   sizeMedium: "Medium",
   sizeSmall: "Small",
+  sizeMini: "Tiny",
+  sizeMiniHint: "The tiny size shows only AI quota.",
+  miniHourly: "Hours",
+  miniWeekly: "Week",
   showLabel: "Show on the widget",
   secAction: "What to do now",
 

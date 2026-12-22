@@ -23,9 +23,9 @@ export interface AppSnapshot {
   quotaTab: QuotaTab;
 }
 
-export type WidgetSize = "large" | "medium" | "small";
+export type WidgetSize = "large" | "medium" | "small" | "mini";
 
-export const WIDGET_SIZES: WidgetSize[] = ["large", "medium", "small"];
+export const WIDGET_SIZES: WidgetSize[] = ["large", "medium", "small", "mini"];
 
 export type Section = "action" | "agents" | "upcoming" | "projects" | "quota";
 

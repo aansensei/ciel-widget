@@ -26,6 +26,7 @@ import { CielLogo, CrystalDefs, HeroScene } from "./components/CrystalArt";
 import { AgentsSection } from "./components/AgentsSection";
 import { agentName, agentStatus, AGENT_NAMES } from "./components/agentText";
 import { GcalEventForm, type GcalFormValues } from "./components/GcalEventForm";
+import { MiniWidget } from "./components/MiniWidget";
 import { WindowControls } from "./components/WindowControls";
 import { QuitDialog } from "./components/QuitDialog";
 import { ProjectForm, type ProjectFormValues } from "./components/ProjectForm";
@@ -832,6 +833,7 @@ export function App() {
       if (
         e.key === "Enter" &&
         view === "home" &&
+        snapshot?.widgetSize !== "mini" &&
         !creatingProj &&
         !editingProjId &&
         !creatingGcal &&
@@ -856,6 +858,11 @@ export function App() {
     handlePrimaryAction,
     confirmQuit,
   ]);
+
+  // The tiny widget grows while the settings screen is open.
+  useEffect(() => {
+    void invoke("set_settings_open", { open: view === "settings" }).catch(() => {});
+  }, [view]);
 
   if (!snapshot) return null;
 
@@ -956,6 +963,40 @@ export function App() {
           quitDialog={quitDialog}
           hotkeyFeedback={hotkeyFeedback}
           canvasFeedback={canvasFeedback}
+        />
+      </>
+    );
+  }
+
+  if (snapshot.widgetSize === "mini") {
+    return (
+      <>
+        <CrystalDefs />
+        <MiniWidget
+          t={t}
+          theme={snapshot.theme}
+          quotas={QUOTA_ORDER.map((provider) => {
+            const q = quotas.find((item) => item.provider === provider);
+            const info = summarizeQuotaForTab(q, snapshot.quotaTab, language, nowSecs);
+            const note = info.remaining === null ? info.emptyText : info.resetClock;
+            return {
+              name: QUOTA_LABELS[provider],
+              remaining: info.remaining,
+              note: info.stale ? [t.staleBadge, info.resetClock].filter(Boolean).join(", ") : note,
+              low: info.low,
+              stale: info.stale,
+              tooltip: info.tooltip,
+            };
+          })}
+          tab={snapshot.quotaTab}
+          pinned={snapshot.pinned}
+          refreshing={refreshingQuotas}
+          onTab={(tab) => void handleQuotaTabChange(tab)}
+          onRefresh={() => void handleRefreshQuotas()}
+          onSettings={() => setView("settings")}
+          onTogglePin={handleTogglePin}
+          onClose={() => setConfirmQuit(true)}
+          quitDialog={quitDialog}
         />
       </>
     );

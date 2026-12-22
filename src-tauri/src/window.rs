@@ -1,4 +1,5 @@
 use crate::store::{ManagedState, WidgetSize, WindowPos};
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
     AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Size, WebviewWindow,
 };
@@ -6,6 +7,9 @@ use tauri::{
 pub const MAIN_WINDOW_LABEL: &str = "main";
 pub const PILL_WIDTH: f64 = 256.0;
 pub const PILL_HEIGHT: f64 = 56.0;
+pub const MINI_SIDE: f64 = 216.0;
+
+static SETTINGS_OPEN: AtomicBool = AtomicBool::new(false);
 
 pub const EVENT_STATE_CHANGED: &str = "ciel://state-changed";
 pub const EVENT_OPEN_SETTINGS: &str = "ciel://open-settings";
@@ -22,14 +26,72 @@ pub fn logical_size_for(collapsed: bool, size: WidgetSize) -> LogicalSize<f64> {
         WidgetSize::Large => LogicalSize::new(360.0, 620.0),
         WidgetSize::Medium => LogicalSize::new(330.0, 500.0),
         WidgetSize::Small => LogicalSize::new(300.0, 400.0),
+        WidgetSize::Mini => LogicalSize::new(MINI_SIDE, MINI_SIDE),
+    }
+}
+
+/// The settings screen does not fit in the tiny widget, so it borrows the large frame.
+fn shown_size(chosen: WidgetSize, settings_open: bool) -> WidgetSize {
+    match chosen {
+        WidgetSize::Mini if settings_open => WidgetSize::Large,
+        other => other,
     }
 }
 
 fn current_size(window: &WebviewWindow) -> WidgetSize {
-    window
+    let chosen = window
         .try_state::<ManagedState>()
         .map(|state| state.data.lock().expect("state mutex poisoned").widget_size)
-        .unwrap_or_default()
+        .unwrap_or_default();
+    shown_size(chosen, SETTINGS_OPEN.load(Ordering::Relaxed))
+}
+
+/// Resizes while keeping the corner nearest to the screen edge where it is, so growing and
+/// shrinking again leaves the widget in the same place.
+fn resize_in_place(window: &WebviewWindow, collapsed: bool) -> Result<(), String> {
+    let before = (window.outer_position(), window.outer_size(), window.current_monitor());
+    let size = logical_size_for(collapsed, current_size(window));
+    window
+        .set_size(Size::Logical(size))
+        .map_err(|e| format!("{}: {e}", crate::lang::tr("Không đổi được kích thước cửa sổ", "Could not resize the window")))?;
+
+    let (Ok(pos), Ok(old), Ok(Some(monitor))) = before else {
+        return Ok(());
+    };
+    if !is_reasonable_position(WindowPos { x: pos.x, y: pos.y }) {
+        return Ok(());
+    }
+    let scale = monitor.scale_factor();
+    let new_w = (size.width * scale).round() as i32;
+    let new_h = (size.height * scale).round() as i32;
+    let work = monitor.work_area();
+    let right_half = pos.x + old.width as i32 / 2 > work.position.x + work.size.width as i32 / 2;
+    let bottom_half = pos.y + old.height as i32 / 2 > work.position.y + work.size.height as i32 / 2;
+    let moved = WindowPos {
+        x: if right_half { pos.x + old.width as i32 - new_w } else { pos.x },
+        y: if bottom_half { pos.y + old.height as i32 - new_h } else { pos.y },
+    };
+    let clamped = clamp_to_visible_monitor(window, moved, collapsed);
+    let _ = window.set_position(PhysicalPosition::new(clamped.x, clamped.y));
+    Ok(())
+}
+
+pub fn set_settings_open(app: &AppHandle, open: bool) -> Result<(), String> {
+    if SETTINGS_OPEN.swap(open, Ordering::Relaxed) == open {
+        return Ok(());
+    }
+    let state = app.state::<ManagedState>();
+    let (collapsed, size) = {
+        let data = state.data.lock().expect("state mutex poisoned");
+        (data.collapsed, data.widget_size)
+    };
+    if size != WidgetSize::Mini || collapsed {
+        return Ok(());
+    }
+    match main_window(app) {
+        Some(window) => resize_in_place(&window, collapsed),
+        None => Ok(()),
+    }
 }
 
 /// Resizes to the chosen preset and keeps the window on screen.
@@ -41,16 +103,7 @@ pub fn set_widget_size(app: &AppHandle, size: WidgetSize) -> Result<(), String> 
         data.collapsed
     };
     if let Some(window) = main_window(app) {
-        window
-            .set_size(Size::Logical(logical_size_for(collapsed, size)))
-            .map_err(|e| format!("{}: {e}", crate::lang::tr("Không đổi được kích thước cửa sổ", "Could not resize the window")))?;
-        if let Ok(pos) = window.outer_position() {
-            let wp = WindowPos { x: pos.x, y: pos.y };
-            if is_reasonable_position(wp) {
-                let clamped = clamp_to_visible_monitor(&window, wp, collapsed);
-                let _ = window.set_position(PhysicalPosition::new(clamped.x, clamped.y));
-            }
-        }
+        resize_in_place(&window, collapsed)?;
     }
     state.save_now()?;
     emit_state(app);
@@ -258,6 +311,11 @@ mod tests {
         assert_eq!(full.height, 620.0);
         let small = logical_size_for(false, WidgetSize::Small);
         assert!(small.width < full.width && small.height < full.height);
+        let mini = logical_size_for(false, WidgetSize::Mini);
+        assert_eq!(mini.width, mini.height);
+        assert!(mini.height < small.height);
+        assert_eq!(shown_size(WidgetSize::Mini, true), WidgetSize::Large);
+        assert_eq!(shown_size(WidgetSize::Mini, false), WidgetSize::Mini);
         let pill = logical_size_for(true, WidgetSize::Small);
         assert!(pill.width < full.width);
         assert!(pill.height < 64.0);

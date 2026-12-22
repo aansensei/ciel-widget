@@ -16,6 +16,7 @@ A Windows desktop widget for lazy people: your Canvas deadlines, the work you le
 * Tray icon, global hotkey, collapsed pill mode, always on top, start with Windows, dark and light themes.
 
 The default hotkey is `Ctrl+Alt+Space`. If another app already owns it, Ciel falls back to `Ctrl+Alt+C` and shows the active one on the main screen.
+* Four sizes. The tiny one is a square widget with only the AI quota rings.
 
 ## Quota sources
 
