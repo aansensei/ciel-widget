@@ -27,6 +27,8 @@ pub struct WindowPos {
     pub y: i32,
 }
 
+use crate::projects::ProjectEntry;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppState {
@@ -37,6 +39,7 @@ pub struct AppState {
     pub hotkey: String,
     pub position: Option<WindowPos>,
     pub completed_uids: Vec<String>,
+    pub projects: Vec<ProjectEntry>,
 }
 
 impl Default for AppState {
@@ -49,6 +52,7 @@ impl Default for AppState {
             hotkey: DEFAULT_HOTKEY.to_string(),
             position: None,
             completed_uids: Vec::new(),
+            projects: Vec::new(),
         }
     }
 }
@@ -193,6 +197,7 @@ mod tests {
             hotkey: "Ctrl+Shift+C".to_string(),
             position: Some(WindowPos { x: 120, y: 240 }),
             completed_uids: vec!["event-assignment-1".to_string()],
+            projects: Vec::new(),
         };
 
         save_state_atomic(&path, &expected).expect("save should succeed");

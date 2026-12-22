@@ -66,3 +66,21 @@ export const QUOTA_LABELS: Record<QuotaProvider, string> = {
 };
 
 export const QUOTA_ORDER: QuotaProvider[] = ["claude", "codex", "antigravity"];
+
+export interface GitInfo {
+  isRepo: boolean;
+  lastCommit: string | null;
+  lastCommitAt: number | null;
+  dirtyFiles: number;
+}
+
+export interface ProjectView {
+  id: string;
+  name: string;
+  folder: string | null;
+  url: string | null;
+  nextStep: string | null;
+  dueAt: number | null;
+  lastModifiedAt: number | null;
+  git: GitInfo | null;
+}

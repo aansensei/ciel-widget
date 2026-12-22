@@ -7,8 +7,12 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Code2,
   Diamond,
+  ExternalLink,
   Folder,
+  FolderOpen,
+  GitBranch,
   Maximize2,
   Minimize2,
   Pin,
@@ -16,6 +20,8 @@ import {
   RefreshCw,
   Settings,
   Shuffle,
+  Terminal,
+  Trash2,
 } from "lucide-react";
 import { CielLogo, CrystalDefs, HeroScene } from "./components/CrystalArt";
 import { SettingsView } from "./components/SettingsView";
@@ -25,6 +31,7 @@ import {
   type AppSnapshot,
   type DeadlineItem,
   type DeadlinesView,
+  type ProjectView,
   type Quota,
   type ThemeMode,
 } from "./types";
@@ -170,10 +177,38 @@ function summarizeQuota(quota: Quota | undefined): {
   };
 }
 
+function formatPastRelative(ts: number | null, nowSecs: number): string {
+  if (!ts) return "";
+  const diff = Math.max(0, nowSecs - ts);
+  if (diff < 3600) {
+    const mins = Math.max(1, Math.floor(diff / 60));
+    return `${mins} phút`;
+  }
+  if (diff < 24 * 3600) {
+    return `${Math.floor(diff / 3600)} giờ`;
+  }
+  const days = Math.floor(diff / (24 * 3600));
+  if (days === 1) return "hôm qua";
+  return `${days} ngày`;
+}
+
+function projectSubtitle(p: ProjectView): string {
+  if (p.nextStep && p.nextStep.trim()) return p.nextStep;
+  if (p.git?.isRepo) {
+    if (p.git.dirtyFiles > 0) return `${p.git.dirtyFiles} file chưa commit`;
+    if (p.git.lastCommit) return p.git.lastCommit;
+    return "Repo sạch";
+  }
+  return p.folder ?? "Chưa gắn thư mục";
+}
+
 export function App() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
   const [deadlines, setDeadlines] = useState<DeadlinesView>(EMPTY_DEADLINES);
   const [quotas, setQuotas] = useState<Quota[]>([]);
+  const [projects, setProjects] = useState<ProjectView[]>([]);
+  const [expandedProjId, setExpandedProjId] = useState<string | null>(null);
+  const [projectError, setProjectError] = useState<string | null>(null);
   const [refreshingQuotas, setRefreshingQuotas] = useState(false);
   const [view, setView] = useState<"home" | "settings">("home");
   const [showDone, setShowDone] = useState(false);
@@ -200,18 +235,22 @@ export function App() {
       invoke<AppSnapshot>("get_app_state"),
       invoke<DeadlinesView>("get_deadlines"),
       invoke<Quota[]>("get_quotas"),
+      invoke<ProjectView[]>("get_projects"),
     ])
-      .then(([initialState, initialDeadlines, initialQuotas]) => {
-        if (!active) return;
-        setSnapshot(initialState);
-        setDeadlines(initialDeadlines);
-        setQuotas(initialQuotas);
-        requestAnimationFrame(() => {
+      .then(
+        ([initialState, initialDeadlines, initialQuotas, initialProjects]) => {
+          if (!active) return;
+          setSnapshot(initialState);
+          setDeadlines(initialDeadlines);
+          setQuotas(initialQuotas);
+          setProjects(initialProjects);
           requestAnimationFrame(() => {
-            void invoke("ready_to_show");
+            requestAnimationFrame(() => {
+              void invoke("ready_to_show");
+            });
           });
-        });
-      })
+        }
+      )
       .catch(() => {
         if (active) {
           void invoke("ready_to_show");
@@ -230,6 +269,12 @@ export function App() {
     const unlistenQuotas = listen<Quota[]>("ciel://quotas-changed", (ev) => {
       setQuotas(ev.payload);
     });
+    const unlistenProjects = listen<ProjectView[]>(
+      "ciel://projects-changed",
+      (ev) => {
+        setProjects(ev.payload);
+      }
+    );
     const unlistenSettings = listen("ciel://open-settings", () => {
       setView("settings");
       setHotkeyFeedback(null);
@@ -241,6 +286,7 @@ export function App() {
       void unlistenState.then((fn) => fn());
       void unlistenDeadlines.then((fn) => fn());
       void unlistenQuotas.then((fn) => fn());
+      void unlistenProjects.then((fn) => fn());
       void unlistenSettings.then((fn) => fn());
     };
   }, []);
@@ -352,6 +398,29 @@ export function App() {
       // Event keeps state authoritative
     } finally {
       setRefreshingQuotas(false);
+    }
+  }, []);
+
+  const handleOpenProject = useCallback(
+    async (id: string, target: "folder" | "editor" | "terminal" | "link") => {
+      setProjectError(null);
+      try {
+        await invoke("open_project_target", { id, target });
+      } catch (err) {
+        setProjectError(String(err));
+      }
+    },
+    []
+  );
+
+  const handleRemoveProject = useCallback(async (id: string) => {
+    setProjectError(null);
+    try {
+      const next = await invoke<ProjectView[]>("remove_project", { id });
+      setProjects(next);
+      setExpandedProjId((cur) => (cur === id ? null : cur));
+    } catch (err) {
+      setProjectError(String(err));
     }
   }, []);
 
@@ -693,16 +762,118 @@ export function App() {
 
           <section>
             <h2 className="section-title">Đang dở</h2>
-            <div className="row is-muted">
-              <span className="date" aria-hidden="true">
-                <Folder size={15} strokeWidth={1.75} />
-              </span>
-              <div className="t">
-                <p>Chưa có việc đang dở</p>
-                <small>Kéo thư mục vào ở pha 4</small>
+            {projectError && (
+              <div className="notice" role="alert" style={{ margin: "0 8px 6px" }}>
+                <AlertCircle size={14} strokeWidth={1.85} />
+                <span>{projectError}</span>
               </div>
-              <span className="when">trống</span>
-            </div>
+            )}
+            {projects.length > 0 ? (
+              projects.map((proj) => {
+                const isOpen = expandedProjId === proj.id;
+                const Icon = proj.git?.isRepo ? GitBranch : Folder;
+                return (
+                  <div
+                    className={`proj-wrap ${isOpen ? "is-open" : ""}`}
+                    key={proj.id}
+                  >
+                    <button
+                      type="button"
+                      className="row proj-row-btn"
+                      onClick={() =>
+                        setExpandedProjId(isOpen ? null : proj.id)
+                      }
+                    >
+                      <span className="date" aria-hidden="true">
+                        <Icon size={15} strokeWidth={1.75} />
+                      </span>
+                      <div className="t">
+                        <p title={proj.name}>{proj.name}</p>
+                        <small title={projectSubtitle(proj)}>
+                          {projectSubtitle(proj)}
+                        </small>
+                      </div>
+                      <span className="when">
+                        {formatPastRelative(proj.lastModifiedAt, nowSecs)}
+                      </span>
+                    </button>
+                    {isOpen && (
+                      <div className="proj-actions">
+                        {proj.folder && (
+                          <>
+                            <button
+                              type="button"
+                              className="chip-btn"
+                              aria-label="Mở thư mục"
+                              onClick={() =>
+                                void handleOpenProject(proj.id, "folder")
+                              }
+                            >
+                              <FolderOpen size={12} strokeWidth={1.85} />
+                              Thư mục
+                            </button>
+                            <button
+                              type="button"
+                              className="chip-btn"
+                              aria-label="Mở editor"
+                              onClick={() =>
+                                void handleOpenProject(proj.id, "editor")
+                              }
+                            >
+                              <Code2 size={12} strokeWidth={1.85} />
+                              Code
+                            </button>
+                            <button
+                              type="button"
+                              className="chip-btn"
+                              aria-label="Mở terminal"
+                              onClick={() =>
+                                void handleOpenProject(proj.id, "terminal")
+                              }
+                            >
+                              <Terminal size={12} strokeWidth={1.85} />
+                              Term
+                            </button>
+                          </>
+                        )}
+                        {proj.url && (
+                          <button
+                            type="button"
+                            className="chip-btn"
+                            aria-label="Mở link"
+                            onClick={() =>
+                              void handleOpenProject(proj.id, "link")
+                            }
+                          >
+                            <ExternalLink size={12} strokeWidth={1.85} />
+                            Link
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="chip-btn is-danger"
+                          aria-label={`Xóa ${proj.name}`}
+                          onClick={() => void handleRemoveProject(proj.id)}
+                        >
+                          <Trash2 size={12} strokeWidth={1.85} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            ) : (
+              <div className="row is-muted">
+                <span className="date" aria-hidden="true">
+                  <Folder size={15} strokeWidth={1.75} />
+                </span>
+                <div className="t">
+                  <p>Chưa có việc đang dở</p>
+                  <small>Kéo thả thư mục vào cửa sổ này</small>
+                </div>
+                <span className="when">trống</span>
+              </div>
+            )}
           </section>
         </div>
 

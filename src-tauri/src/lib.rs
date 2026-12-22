@@ -1,5 +1,6 @@
 mod hotkey;
 mod ics;
+mod projects;
 mod quota;
 mod secrets;
 mod store;
@@ -9,6 +10,10 @@ mod window;
 use crate::ics::{
     apply_completed_flags, fetch_ics_text, load_cache, parse_ics_feed, save_cache_atomic,
     DeadlinesCache, DeadlinesView, DEADLINES_CACHE_FILE,
+};
+use crate::projects::{
+    build_project_from_folder, enrich_project, open_editor, open_folder, open_terminal,
+    ProjectEntry, ProjectView,
 };
 use crate::quota::{
     fetch_antigravity_quota, fetch_codex_quota, handle_claude_statusline_cli, load_claude_quota,
@@ -33,6 +38,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 pub const EVENT_DEADLINES_CHANGED: &str = "ciel://deadlines-changed";
 pub const EVENT_QUOTAS_CHANGED: &str = "ciel://quotas-changed";
+pub const EVENT_PROJECTS_CHANGED: &str = "ciel://projects-changed";
 const REFRESH_INTERVAL_SECS: u64 = 30 * 60;
 const QUOTA_REFRESH_INTERVAL_SECS: u64 = 10 * 60;
 const CLAUDE_QUOTA_FILE: &str = "claude-quota.json";
@@ -344,6 +350,141 @@ async fn refresh_quotas(app: AppHandle) -> Result<Vec<Quota>, String> {
         .map_err(|e| format!("Lỗi tác vụ nền quota: {e}"))
 }
 
+fn projects_snapshot(state: &ManagedState) -> Vec<ProjectView> {
+    let entries: Vec<ProjectEntry> = state
+        .data
+        .lock()
+        .expect("state mutex poisoned")
+        .projects
+        .clone();
+    let mut views: Vec<ProjectView> = entries.iter().map(enrich_project).collect();
+    views.sort_by(|a, b| {
+        b.last_modified_at
+            .unwrap_or(0)
+            .cmp(&a.last_modified_at.unwrap_or(0))
+    });
+    views
+}
+
+fn emit_projects(app: &AppHandle) {
+    let state = app.state::<ManagedState>();
+    let _ = app.emit(EVENT_PROJECTS_CHANGED, projects_snapshot(&state));
+}
+
+#[tauri::command]
+async fn get_projects(app: AppHandle) -> Result<Vec<ProjectView>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<ManagedState>();
+        projects_snapshot(&state)
+    })
+    .await
+    .map_err(|e| format!("Lỗi đọc việc đang dở: {e}"))
+}
+
+#[tauri::command]
+fn add_project_folder(
+    app: AppHandle,
+    state: tauri::State<'_, ManagedState>,
+    folder: String,
+) -> Result<Vec<ProjectView>, String> {
+    let path = PathBuf::from(folder.trim());
+    let entry = build_project_from_folder(&path)?;
+    let normalized = path.to_string_lossy().to_lowercase();
+    {
+        let mut data = state.data.lock().expect("state mutex poisoned");
+        let exists = data.projects.iter().any(|p| {
+            p.folder
+                .as_deref()
+                .map(|f| f.to_lowercase() == normalized)
+                .unwrap_or(false)
+        });
+        if !exists {
+            data.projects.push(entry);
+        }
+    }
+    state.save_now()?;
+    let views = projects_snapshot(&state);
+    let _ = app.emit(EVENT_PROJECTS_CHANGED, views.clone());
+    Ok(views)
+}
+
+#[tauri::command]
+fn remove_project(
+    app: AppHandle,
+    state: tauri::State<'_, ManagedState>,
+    id: String,
+) -> Result<Vec<ProjectView>, String> {
+    {
+        let mut data = state.data.lock().expect("state mutex poisoned");
+        data.projects.retain(|p| p.id != id);
+    }
+    state.save_now()?;
+    let views = projects_snapshot(&state);
+    let _ = app.emit(EVENT_PROJECTS_CHANGED, views.clone());
+    Ok(views)
+}
+
+#[tauri::command]
+fn update_project_next_step(
+    app: AppHandle,
+    state: tauri::State<'_, ManagedState>,
+    id: String,
+    next_step: String,
+) -> Result<Vec<ProjectView>, String> {
+    let trimmed = next_step.trim();
+    {
+        let mut data = state.data.lock().expect("state mutex poisoned");
+        if let Some(proj) = data.projects.iter_mut().find(|p| p.id == id) {
+            proj.next_step = if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_string())
+            };
+        }
+    }
+    state.save_now()?;
+    let views = projects_snapshot(&state);
+    let _ = app.emit(EVENT_PROJECTS_CHANGED, views.clone());
+    Ok(views)
+}
+
+#[tauri::command]
+fn open_project_target(
+    state: tauri::State<'_, ManagedState>,
+    id: String,
+    target: String,
+) -> Result<(), String> {
+    let entry = state
+        .data
+        .lock()
+        .expect("state mutex poisoned")
+        .projects
+        .iter()
+        .find(|p| p.id == id)
+        .cloned()
+        .ok_or_else(|| "Không tìm thấy việc này".to_string())?;
+
+    match target.as_str() {
+        "folder" => {
+            let folder = entry.folder.ok_or_else(|| "Việc này chưa gắn thư mục".to_string())?;
+            open_folder(&folder)
+        }
+        "editor" => {
+            let folder = entry.folder.ok_or_else(|| "Việc này chưa gắn thư mục".to_string())?;
+            open_editor(&folder)
+        }
+        "terminal" => {
+            let folder = entry.folder.ok_or_else(|| "Việc này chưa gắn thư mục".to_string())?;
+            open_terminal(&folder)
+        }
+        "link" => {
+            let url = entry.url.ok_or_else(|| "Việc này chưa gắn link".to_string())?;
+            open_https_url(url)
+        }
+        _ => Err("Hành động mở không hợp lệ".to_string()),
+    }
+}
+
 #[tauri::command]
 fn open_https_url(url: String) -> Result<(), String> {
     let trimmed = url.trim();
@@ -427,6 +568,33 @@ pub fn run() {
                             }
                         });
                     }
+                    WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
+                        let mut changed = false;
+                        for path in paths {
+                            if path.is_dir() {
+                                if let Ok(entry) = build_project_from_folder(path) {
+                                    let norm = path.to_string_lossy().to_lowercase();
+                                    let st = handle.state::<ManagedState>();
+                                    let mut data = st.data.lock().expect("state mutex poisoned");
+                                    let exists = data.projects.iter().any(|p| {
+                                        p.folder
+                                            .as_deref()
+                                            .map(|f| f.to_lowercase() == norm)
+                                            .unwrap_or(false)
+                                    });
+                                    if !exists {
+                                        data.projects.push(entry);
+                                        changed = true;
+                                    }
+                                }
+                            }
+                        }
+                        if changed {
+                            let st = handle.state::<ManagedState>();
+                            let _ = st.save_now();
+                            emit_projects(&handle);
+                        }
+                    }
                     WindowEvent::CloseRequested { api, .. } => {
                         api.prevent_close();
                         if let Some(w) = window::main_window(&handle) {
@@ -474,6 +642,11 @@ pub fn run() {
             toggle_deadline_completed,
             get_quotas,
             refresh_quotas,
+            get_projects,
+            add_project_folder,
+            remove_project,
+            update_project_next_step,
+            open_project_target,
             open_https_url,
         ])
         .build(tauri::generate_context!())
