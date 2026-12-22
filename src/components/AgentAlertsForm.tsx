@@ -23,44 +23,46 @@ export function AgentAlertsForm({ agents, t }: { agents: AgentsView; t: Strings 
   return (
     <div className="field">
       <span className="field-label">{t.notifyTitle}</span>
-      {rows.map((row) => (
-        <div className="toggle-row" key={row.source}>
+      <div className="card">
+        {rows.map((row) => (
+          <div className="toggle-row" key={row.source}>
+            <div className="t">
+              <p>{row.name}</p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={row.on}
+              aria-label={row.name}
+              className={`switch ${row.on ? "is-on" : ""}`}
+              onClick={() => void toggle(row.source, !row.on)}
+            />
+          </div>
+        ))}
+        <div className="toggle-row">
           <div className="t">
-            <p>{row.name}</p>
+            <p>Codex</p>
+            <small>{t.notifyCodexHint}</small>
+          </div>
+        </div>
+        <div className="toggle-row">
+          <div className="t">
+            <p>{t.autoProjects}</p>
+            <small>{t.autoProjectsHint}</small>
           </div>
           <button
             type="button"
             role="switch"
-            aria-checked={row.on}
-            aria-label={row.name}
-            className={`switch ${row.on ? "is-on" : ""}`}
-            onClick={() => void toggle(row.source, !row.on)}
+            aria-checked={agents.autoProjects}
+            aria-label={t.autoProjects}
+            className={`switch ${agents.autoProjects ? "is-on" : ""}`}
+            onClick={() =>
+              void invoke("set_auto_projects", { enabled: !agents.autoProjects }).catch(
+                (err) => setError(String(err)),
+              )
+            }
           />
         </div>
-      ))}
-      <div className="toggle-row">
-        <div className="t">
-          <p>Codex</p>
-          <small>{t.notifyCodexHint}</small>
-        </div>
-      </div>
-      <div className="toggle-row">
-        <div className="t">
-          <p>{t.autoProjects}</p>
-          <small>{t.autoProjectsHint}</small>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={agents.autoProjects}
-          aria-label={t.autoProjects}
-          className={`switch ${agents.autoProjects ? "is-on" : ""}`}
-          onClick={() =>
-            void invoke("set_auto_projects", { enabled: !agents.autoProjects }).catch(
-              (err) => setError(String(err)),
-            )
-          }
-        />
       </div>
       {error && <p className="field-msg is-error">{error}</p>}
       <p className="field-msg">{t.notifyHint}</p>

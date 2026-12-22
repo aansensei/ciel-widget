@@ -38,24 +38,26 @@ export function WidgetLayoutForm({ snapshot, t }: { snapshot: AppSnapshot; t: St
 
       <div className="field">
         <span className="field-label">{t.showLabel}</span>
-        {SECTIONS.map((section) => {
-          const visible = !snapshot.hiddenSections.includes(section);
-          return (
-            <div className="toggle-row" key={section}>
-              <div className="t">
-                <p>{sectionNames[section]}</p>
+        <div className="card">
+          {SECTIONS.map((section) => {
+            const visible = !snapshot.hiddenSections.includes(section);
+            return (
+              <div className="toggle-row" key={section}>
+                <div className="t">
+                  <p>{sectionNames[section]}</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={visible}
+                  aria-label={sectionNames[section]}
+                  className={`switch ${visible ? "is-on" : ""}`}
+                  onClick={() => void invoke("set_section_visible", { section, visible: !visible })}
+                />
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={visible}
-                aria-label={sectionNames[section]}
-                className={`switch ${visible ? "is-on" : ""}`}
-                onClick={() => void invoke("set_section_visible", { section, visible: !visible })}
-              />
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
     </>
   );

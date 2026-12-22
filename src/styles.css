@@ -329,6 +329,7 @@ input:focus-visible {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-right: auto;
   pointer-events: none;
 }
 
@@ -340,7 +341,6 @@ input:focus-visible {
 }
 
 .bar time {
-  margin-left: auto;
   margin-right: 4px;
   font-size: 12px;
   color: var(--hero-soft);
@@ -1126,10 +1126,10 @@ section {
   overscroll-behavior: contain;
   overscroll-behavior-x: none;
   touch-action: pan-y;
-  padding: 12px 16px;
+  padding: 14px 14px 18px;
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 0;
 }
 
 .field {
@@ -1290,21 +1290,154 @@ section {
   background: var(--bg);
 }
 
-.settings-footer {
+/* One row of tabs keeps every settings screen short */
+.tabs {
   flex: none;
-  border-top: 1px solid var(--line);
-  padding: 12px 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  overflow: clip;
-  min-width: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
 }
 
-.settings-footer span {
-  font-size: 12px;
+.tab {
+  height: 34px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
   color: var(--soft);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tab.is-selected {
+  color: var(--text);
+  border-bottom-color: var(--fill);
+}
+
+.tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.tab-panel.is-tight {
+  gap: 8px;
+}
+
+.tab-panel[hidden] {
+  display: none;
+}
+
+/* Related switches share one card, split by hairlines */
+.card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--row);
+  overflow: clip;
+}
+
+.card .toggle-row {
+  min-height: 40px;
+  border-radius: 0;
+  background: transparent;
+}
+
+.card .toggle-row + .toggle-row {
+  border-top: 1px solid var(--line);
+}
+
+.card .toggle-row small {
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--soft);
+}
+
+.acct {
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--row);
+}
+
+.acct > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.acct > summary::-webkit-details-marker {
+  display: none;
+}
+
+.acct > summary:hover {
+  background: var(--row-active);
+}
+
+.acct > summary svg {
+  flex: none;
+  color: var(--soft);
+  transition: transform 120ms ease;
+}
+
+.acct[open] > summary svg {
+  transform: rotate(90deg);
+}
+
+.acct-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.acct-state {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--soft);
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--empty);
+}
+
+.acct-state.is-on {
+  color: var(--fill);
+  background: var(--icon-pinned);
+}
+
+.acct-state.is-error {
+  color: var(--urgent);
+  background: var(--urgent-bg);
+}
+
+.acct-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 12px 12px;
+}
+
+/* The card title already names the account */
+.acct-body form > span.field-label {
+  display: none;
+}
+
+.acct-body .settings-actions-row {
+  flex-wrap: wrap;
 }
 
 /* Collapsed pill mode inside 256 x 56 transparent window */

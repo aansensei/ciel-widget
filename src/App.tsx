@@ -14,22 +14,19 @@ import {
   FolderOpen,
   GitBranch,
   Maximize2,
-  Minimize2,
   Pencil,
-  Pin,
-  PinOff,
   Plus,
   RefreshCw,
   Settings,
   Shuffle,
   Terminal,
   Trash2,
-  X,
 } from "lucide-react";
 import { CielLogo, CrystalDefs, HeroScene } from "./components/CrystalArt";
 import { AgentsSection } from "./components/AgentsSection";
 import { agentName, agentStatus, AGENT_NAMES } from "./components/agentText";
 import { GcalEventForm, type GcalFormValues } from "./components/GcalEventForm";
+import { WindowControls } from "./components/WindowControls";
 import { QuitDialog } from "./components/QuitDialog";
 import { ProjectForm, type ProjectFormValues } from "./components/ProjectForm";
 import { SettingsView } from "./components/SettingsView";
@@ -918,6 +915,24 @@ export function App() {
     );
   }
 
+  const windowControls = (
+    <WindowControls
+      t={t}
+      pinned={snapshot.pinned}
+      onTogglePin={handleTogglePin}
+      onCollapse={handleToggleCollapse}
+      onClose={() => setConfirmQuit(true)}
+    />
+  );
+  const quitDialog = confirmQuit && (
+    <QuitDialog
+      t={t}
+      onHide={() => void handleHide()}
+      onQuit={() => void invoke("quit_app")}
+      onClose={() => setConfirmQuit(false)}
+    />
+  );
+
   if (view === "settings") {
     return (
       <>
@@ -937,7 +952,8 @@ export function App() {
           onSaveCanvasUrl={handleSaveCanvasUrl}
           onClearCanvasUrl={handleClearCanvasUrl}
           onRefreshDeadlines={handleRefreshDeadlines}
-          onHide={handleHide}
+          windowControls={windowControls}
+          quitDialog={quitDialog}
           hotkeyFeedback={hotkeyFeedback}
           canvasFeedback={canvasFeedback}
         />
@@ -980,48 +996,10 @@ export function App() {
             >
               <Settings size={15} strokeWidth={1.75} />
             </button>
-            <button
-              type="button"
-              className={`icon-btn ${snapshot.pinned ? "is-active" : ""}`}
-              aria-label={snapshot.pinned ? t.unpin : t.pin}
-              title={snapshot.pinned ? t.unpin : t.pin}
-              aria-pressed={snapshot.pinned}
-              onClick={handleTogglePin}
-            >
-              {snapshot.pinned ? (
-                <PinOff size={15} strokeWidth={1.75} />
-              ) : (
-                <Pin size={15} strokeWidth={1.75} />
-              )}
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label={t.collapse}
-              title={t.collapse}
-              onClick={handleToggleCollapse}
-            >
-              <Minimize2 size={15} strokeWidth={1.75} />
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label={t.quit}
-              title={t.quit}
-              onClick={() => setConfirmQuit(true)}
-            >
-              <X size={16} strokeWidth={1.85} />
-            </button>
+            {windowControls}
           </div>
 
-          {confirmQuit && (
-            <QuitDialog
-              t={t}
-              onHide={() => void handleHide()}
-              onQuit={() => void invoke("quit_app")}
-              onClose={() => setConfirmQuit(false)}
-            />
-          )}
+          {quitDialog}
 
           {shows("action") && (
             <div className="now">
