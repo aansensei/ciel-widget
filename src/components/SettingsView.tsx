@@ -2,11 +2,15 @@ import { FormEvent, useEffect, useState } from "react";
 import { ArrowLeft, EyeOff, Moon, RefreshCw, Sun, Trash2 } from "lucide-react";
 import type { AppSnapshot, DeadlinesView, GcalView, ThemeMode } from "../types";
 import { STRINGS, type Language, type Strings } from "../i18n";
+import { ConnectGuide } from "./ConnectGuide";
+import { CalendarAccountForm } from "./CalendarAccountForm";
+import { LinkFeedForm } from "./LinkFeedForm";
 
 interface SettingsViewProps {
   snapshot: AppSnapshot;
   deadlines: DeadlinesView;
   gcal: GcalView;
+  outlook: GcalView;
   onBack: () => void;
   onThemeChange: (theme: ThemeMode) => void;
   onLanguageChange: (language: Language) => void;
@@ -16,14 +20,9 @@ interface SettingsViewProps {
   onSaveCanvasUrl: (url: string) => Promise<void>;
   onClearCanvasUrl: () => Promise<void>;
   onRefreshDeadlines: () => Promise<void>;
-  onSaveGcalCredentials: (clientId: string, clientSecret: string) => Promise<void>;
-  onClearGcalCredentials: () => Promise<void>;
-  onConnectGcal: () => Promise<void>;
-  onDisconnectGcal: () => Promise<void>;
   onHide: () => void;
   hotkeyFeedback: { kind: "ok" | "error"; text: string } | null;
   canvasFeedback: { kind: "ok" | "error"; text: string } | null;
-  gcalFeedback: { kind: "ok" | "error"; text: string } | null;
 }
 
 function formatFetchedAt(ts: number | null, t: Strings): string {
@@ -40,6 +39,7 @@ export function SettingsView({
   snapshot,
   deadlines,
   gcal,
+  outlook,
   onBack,
   onThemeChange,
   onLanguageChange,
@@ -49,36 +49,16 @@ export function SettingsView({
   onSaveCanvasUrl,
   onClearCanvasUrl,
   onRefreshDeadlines,
-  onSaveGcalCredentials,
-  onClearGcalCredentials,
-  onConnectGcal,
-  onDisconnectGcal,
   onHide,
   hotkeyFeedback,
   canvasFeedback,
-  gcalFeedback,
 }: SettingsViewProps) {
   const [hotkeyInput, setHotkeyInput] = useState(snapshot.hotkey);
   const [canvasInput, setCanvasInput] = useState("");
-  const [clientIdInput, setClientIdInput] = useState("");
-  const [clientSecretInput, setClientSecretInput] = useState("");
-  const [savingGcalKeys, setSavingGcalKeys] = useState(false);
   const [savingHotkey, setSavingHotkey] = useState(false);
   const [savingCanvas, setSavingCanvas] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const t = STRINGS[snapshot.language];
-
-  async function handleGcalKeysSubmit(e: FormEvent) {
-    e.preventDefault();
-    setSavingGcalKeys(true);
-    try {
-      await onSaveGcalCredentials(clientIdInput, clientSecretInput);
-      setClientIdInput("");
-      setClientSecretInput("");
-    } finally {
-      setSavingGcalKeys(false);
-    }
-  }
 
   useEffect(() => {
     setHotkeyInput(snapshot.hotkey);
@@ -205,87 +185,36 @@ export function SettingsView({
               {t.feedPrivacy}
             </p>
           )}
+          <ConnectGuide topic="canvas" language={snapshot.language} />
         </form>
 
-        <form className="field" onSubmit={handleGcalKeysSubmit}>
-          <span className="field-label">{t.gcalLabel}</span>
-          <input
-            className="text-input"
-            type="password"
-            value={clientIdInput}
-            onChange={(e) => setClientIdInput(e.target.value)}
-            placeholder={gcal.hasCredentials ? t.gcalSavedHint : t.gcalClientId}
-            spellCheck={false}
-            autoComplete="off"
+        {[gcal, outlook].map((account) => (
+          <CalendarAccountForm
+            key={account.provider}
+            view={account}
+            t={t}
+            language={snapshot.language}
+            formatTime={(ts) => formatFetchedAt(ts, t)}
           />
-          <input
-            className="text-input"
-            type="password"
-            value={clientSecretInput}
-            onChange={(e) => setClientSecretInput(e.target.value)}
-            placeholder={gcal.hasCredentials ? t.gcalSavedHint : t.gcalClientSecret}
-            spellCheck={false}
-            autoComplete="off"
-          />
-          <div className="settings-actions-row" style={{ flexWrap: "wrap" }}>
-            <button
-              type="submit"
-              className="btn-flat"
-              disabled={savingGcalKeys || !clientIdInput.trim() || !clientSecretInput.trim()}
-            >
-              {t.gcalSaveKeys}
-            </button>
-            {gcal.hasCredentials && !gcal.connected && (
-              <button
-                type="button"
-                className="btn-flat primary"
-                disabled={gcal.connecting}
-                onClick={() => void onConnectGcal()}
-              >
-                {gcal.connecting ? t.gcalConnecting : t.gcalConnect}
-              </button>
-            )}
-            {gcal.connected && (
-              <button
-                type="button"
-                className="btn-flat danger"
-                onClick={() => void onDisconnectGcal()}
-              >
-                {t.gcalDisconnect}
-              </button>
-            )}
-            {gcal.hasCredentials && (
-              <button
-                type="button"
-                className="btn-flat danger"
-                onClick={() => void onClearGcalCredentials()}
-              >
-                {t.gcalClearKeys}
-              </button>
-            )}
-          </div>
-          {gcalFeedback ? (
-            <p
-              className={`field-msg ${
-                gcalFeedback.kind === "error" ? "is-error" : "is-ok"
-              }`}
-            >
-              {gcalFeedback.text}
-            </p>
-          ) : gcal.error ? (
-            <p className="field-msg is-error">{gcal.error}</p>
-          ) : gcal.connected ? (
-            <p className="field-msg">
-              {gcal.fetchedAt
-                ? t.gcalConnectedAt(formatFetchedAt(gcal.fetchedAt, t))
-                : t.gcalConnected}
-            </p>
-          ) : (
-            <p className="field-msg">
-              {gcal.hasCredentials ? t.gcalDisconnected : t.gcalPrivacy}
-            </p>
-          )}
-        </form>
+        ))}
+
+        <LinkFeedForm
+          slot="outlook"
+          saved={deadlines.hasOutlookLink}
+          t={t}
+          language={snapshot.language}
+        />
+        <LinkFeedForm
+          slot="apple"
+          saved={deadlines.hasAppleLink}
+          t={t}
+          language={snapshot.language}
+        />
+
+        <div className="field">
+          <span className="field-label">{t.quotaLeft}</span>
+          <ConnectGuide topic="quota" language={snapshot.language} />
+        </div>
 
         <div className="field">
           <span className="field-label">Ngôn ngữ / Language</span>

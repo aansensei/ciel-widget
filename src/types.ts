@@ -35,6 +35,8 @@ export interface DeadlineItem {
 
 export interface DeadlinesView {
   hasFeedUrl: boolean;
+  hasOutlookLink: boolean;
+  hasAppleLink: boolean;
   fetchedAt: number | null;
   error: string | null;
   items: DeadlineItem[];
@@ -124,7 +126,10 @@ export interface GcalEvent {
   url: string | null;
 }
 
+export type CalendarProvider = "google" | "outlook";
+
 export interface GcalView {
+  provider: CalendarProvider;
   hasCredentials: boolean;
   connected: boolean;
   connecting: boolean;

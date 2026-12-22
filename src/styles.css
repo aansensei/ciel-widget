@@ -1304,3 +1304,74 @@ section {
     animation: none !important;
   }
 }
+
+/* Step by step connection help under each account field */
+.guide summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fill);
+  cursor: pointer;
+  list-style: none;
+}
+
+.guide summary::-webkit-details-marker {
+  display: none;
+}
+
+.guide summary svg {
+  transition: transform 120ms ease;
+}
+
+.guide[open] summary svg {
+  transform: rotate(90deg);
+}
+
+.guide ol {
+  margin: 6px 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.guide .btn-flat {
+  margin-bottom: 6px;
+}
+
+/* Close button asks between hiding and quitting */
+.quit-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 260px;
+  /* The global reset drops the margin that centers a modal dialog. */
+  margin: auto;
+  user-select: none;
+  padding: 16px;
+  border: 1px solid var(--ring);
+  border-radius: 14px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.quit-dialog::backdrop {
+  border-radius: 16px;
+  background: rgb(4 10 28 / 0.62);
+}
+
+.quit-dialog h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.quit-dialog p {
+  margin: 0 0 4px;
+  font-size: 12px;
+  line-height: 1.4;
+}

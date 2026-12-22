@@ -21,6 +21,7 @@ const GOOGLE_SCOPE: &str = "https://www.googleapis.com/auth/calendar.events";
 const OAUTH_TIMEOUT_SECS: u64 = 180;
 const FETCH_DAYS_AHEAD: i64 = 60;
 const DEFAULT_DURATION_MINS: i64 = 60;
+const MAX_DURATION_DAYS: i64 = 31;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -39,9 +40,18 @@ pub struct GcalEvent {
     pub url: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Provider {
+    #[default]
+    Google,
+    Outlook,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GcalView {
+    pub provider: Provider,
     pub has_credentials: bool,
     pub connected: bool,
     pub connecting: bool,
@@ -51,7 +61,8 @@ pub struct GcalView {
 }
 
 pub struct GcalStore {
-    access_token: Mutex<Option<(String, i64)>>,
+    pub provider: Provider,
+    pub(crate) access_token: Mutex<Option<(String, i64)>>,
     pub events: Mutex<Vec<GcalEvent>>,
     pub fetched_at: Mutex<Option<i64>>,
     pub last_error: Mutex<Option<String>>,
@@ -61,6 +72,7 @@ pub struct GcalStore {
 impl Default for GcalStore {
     fn default() -> Self {
         Self {
+            provider: Provider::Google,
             access_token: Mutex::new(None),
             events: Mutex::new(Vec::new()),
             fetched_at: Mutex::new(None),
@@ -73,12 +85,34 @@ impl Default for GcalStore {
 impl GcalStore {
     pub fn view(&self) -> GcalView {
         GcalView {
-            has_credentials: secrets::has_gcal_credentials(),
-            connected: secrets::has_gcal_refresh_token(),
+            provider: self.provider,
+            has_credentials: self.has_credentials(),
+            connected: self.has_refresh_token(),
             connecting: self.connecting.load(Ordering::Relaxed),
             fetched_at: *self.fetched_at.lock().expect("gcal fetched_at poisoned"),
             error: self.last_error.lock().expect("gcal error poisoned").clone(),
             events: self.events.lock().expect("gcal events poisoned").clone(),
+        }
+    }
+
+    pub fn new(provider: Provider) -> Self {
+        Self {
+            provider,
+            ..Self::default()
+        }
+    }
+
+    pub fn has_credentials(&self) -> bool {
+        match self.provider {
+            Provider::Google => secrets::has_gcal_credentials(),
+            Provider::Outlook => secrets::has_outlook_client_id(),
+        }
+    }
+
+    pub fn has_refresh_token(&self) -> bool {
+        match self.provider {
+            Provider::Google => secrets::has_gcal_refresh_token(),
+            Provider::Outlook => secrets::has_outlook_refresh_token(),
         }
     }
 
@@ -87,7 +121,7 @@ impl GcalStore {
             .lock()
             .expect("gcal events poisoned")
             .iter()
-            .map(gcal_event_to_deadline)
+            .map(|ev| event_to_deadline(self.provider, ev))
             .collect()
     }
 
@@ -98,10 +132,14 @@ impl GcalStore {
     }
 }
 
-pub fn gcal_event_to_deadline(ev: &GcalEvent) -> DeadlineItem {
+pub fn event_to_deadline(provider: Provider, ev: &GcalEvent) -> DeadlineItem {
+    let prefix = match provider {
+        Provider::Google => "gcal",
+        Provider::Outlook => "outlook",
+    };
     DeadlineItem {
-        uid: format!("gcal:{}", ev.id),
-        base_uid: format!("gcal:{}", ev.id),
+        uid: format!("{prefix}:{}", ev.id),
+        base_uid: format!("{prefix}:{}", ev.id),
         title: ev.title.clone(),
         course: None,
         kind: DeadlineKind::Event,
@@ -233,7 +271,8 @@ pub fn build_event_payload(
     let time_trimmed = start_time.map(str::trim).filter(|s| !s.is_empty());
     match time_trimmed {
         None => {
-            let end_date = date + ChronoDuration::days(1);
+            let days = duration_mins.map_or(1, |m| (m / 1440).clamp(1, MAX_DURATION_DAYS));
+            let end_date = date + ChronoDuration::days(days);
             Ok(serde_json::json!({
                 "summary": summary,
                 "start": { "date": date.format("%Y-%m-%d").to_string() },
@@ -258,7 +297,7 @@ pub fn build_event_payload(
             };
             let mins = duration_mins
                 .unwrap_or(DEFAULT_DURATION_MINS)
-                .clamp(5, 24 * 60);
+                .clamp(5, MAX_DURATION_DAYS * 1440);
             let end_dt = start_dt + ChronoDuration::minutes(mins);
             Ok(serde_json::json!({
                 "summary": summary,
@@ -269,7 +308,7 @@ pub fn build_event_payload(
     }
 }
 
-fn local_end_of_day(date: NaiveDate) -> i64 {
+pub(crate) fn local_end_of_day(date: NaiveDate) -> i64 {
     let naive = date.and_hms_opt(23, 59, 59).expect("valid eod time");
     match Local.from_local_datetime(&naive) {
         chrono::LocalResult::Single(dt) => dt.timestamp(),
@@ -315,6 +354,11 @@ pub fn parse_events_response(value: &serde_json::Value) -> Vec<GcalEvent> {
             let Ok(date) = NaiveDate::parse_from_str(date_str.trim(), "%Y-%m-%d") else {
                 continue;
             };
+            let days = item
+                .pointer("/end/date")
+                .and_then(|v| v.as_str())
+                .and_then(|s| NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").ok())
+                .map_or(1, |end| (end - date).num_days().clamp(1, MAX_DURATION_DAYS));
             out.push(GcalEvent {
                 id: id.to_string(),
                 title,
@@ -322,7 +366,7 @@ pub fn parse_events_response(value: &serde_json::Value) -> Vec<GcalEvent> {
                 all_day: true,
                 date_key: date.format("%Y-%m-%d").to_string(),
                 start_time: None,
-                duration_mins: DEFAULT_DURATION_MINS,
+                duration_mins: days * 1440,
                 url,
             });
             continue;
@@ -337,7 +381,7 @@ pub fn parse_events_response(value: &serde_json::Value) -> Vec<GcalEvent> {
                 .pointer("/end/dateTime")
                 .and_then(|v| v.as_str())
                 .and_then(|s| DateTime::parse_from_rfc3339(s.trim()).ok())
-                .map(|end_dt| (end_dt - start_dt).num_minutes().clamp(5, 24 * 60))
+                .map(|end_dt| (end_dt - start_dt).num_minutes().clamp(5, MAX_DURATION_DAYS * 1440))
                 .unwrap_or(DEFAULT_DURATION_MINS);
             out.push(GcalEvent {
                 id: id.to_string(),
@@ -355,14 +399,18 @@ pub fn parse_events_response(value: &serde_json::Value) -> Vec<GcalEvent> {
     out
 }
 
-fn http_agent() -> ureq::Agent {
+pub(crate) fn http_agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(20)))
         .build()
         .new_agent()
 }
 
-fn wait_for_oauth_code(listener: TcpListener, expected_state: &str) -> Result<String, String> {
+pub(crate) fn wait_for_oauth_code(
+    listener: TcpListener,
+    expected_state: &str,
+    account: &str,
+) -> Result<String, String> {
     listener
         .set_nonblocking(true)
         .map_err(|_| crate::lang::tr("Không mở được cổng chờ đăng nhập", "Could not configure local callback port").to_string())?;
@@ -384,20 +432,20 @@ fn wait_for_oauth_code(listener: TcpListener, expected_state: &str) -> Result<St
                 let result = if let Some(err) = oauth_err {
                     Err(format!(
                         "{}: {err}",
-                        crate::lang::tr("Google từ chối đăng nhập", "Google sign-in denied")
+                        crate::lang::tr("{} từ chối đăng nhập", "{} sign-in denied").replace("{}", account)
                     ))
                 } else {
                     verify_state(expected_state, state.as_deref()).and_then(|()| {
                         code.ok_or_else(|| {
-                            crate::lang::tr("Thiếu mã xác thực Google", "Missing authorization code")
-                                .to_string()
+                            crate::lang::tr("Thiếu mã xác thực {}", "Missing {} authorization code")
+                                .replace("{}", account)
                         })
                     })
                 };
 
                 let msg = if result.is_ok() {
                     crate::lang::tr(
-                        "Đã kết nối Google Calendar. Bạn có thể đóng tab này và quay lại Ciel.",
+                        "Đã kết nối lịch. Bạn có thể đóng tab này và quay lại Ciel.",
                         "Google Calendar connected. You can close this tab and return to Ciel.",
                     )
                 } else {
@@ -421,20 +469,12 @@ fn wait_for_oauth_code(listener: TcpListener, expected_state: &str) -> Result<St
                 std::thread::sleep(Duration::from_millis(120));
             }
             Err(_) => {
-                return Err(crate::lang::tr(
-                    "Lỗi kết nối khi chờ đăng nhập Google",
-                    "Connection error while waiting for Google sign-in",
-                )
-                .to_string());
+                return Err(crate::lang::tr("Lỗi kết nối khi chờ đăng nhập {}", "Connection error while waiting for {} sign-in").replace("{}", account));
             }
         }
     }
 
-    Err(crate::lang::tr(
-        "Hết thời gian chờ đăng nhập Google (3 phút)",
-        "Google sign-in timed out (3 minutes)",
-    )
-    .to_string())
+    Err(crate::lang::tr("Hết thời gian chờ đăng nhập {} (3 phút)", "{} sign-in timed out (3 minutes)").replace("{}", account))
 }
 
 fn exchange_code_for_tokens(
@@ -590,6 +630,9 @@ fn ensure_access_token(store: &GcalStore) -> Result<String, String> {
 }
 
 pub fn connect_interactive(store: &GcalStore, open_browser: impl Fn(&str) -> Result<(), String>) -> Result<(), String> {
+    if store.provider == Provider::Outlook {
+        return crate::outlook::connect_interactive(store, open_browser);
+    }
     if store.connecting.swap(true, Ordering::SeqCst) {
         return Err(crate::lang::tr(
             "Đang chờ đăng nhập Google...",
@@ -625,7 +668,7 @@ pub fn connect_interactive(store: &GcalStore, open_browser: impl Fn(&str) -> Res
         let auth_url = build_auth_url(&client_id, &redirect_uri, &challenge, &state)?;
         open_browser(&auth_url)?;
 
-        let code = wait_for_oauth_code(listener, &state)?;
+        let code = wait_for_oauth_code(listener, &state, "Google")?;
         let (access, expires_at, refresh) =
             exchange_code_for_tokens(&client_id, &client_secret, &code, &verifier, &redirect_uri)?;
         secrets::set_gcal_refresh_token(&refresh)?;
@@ -642,6 +685,9 @@ pub fn connect_interactive(store: &GcalStore, open_browser: impl Fn(&str) -> Res
 }
 
 pub fn disconnect(store: &GcalStore) -> Result<(), String> {
+    if store.provider == Provider::Outlook {
+        return crate::outlook::disconnect(store);
+    }
     if let Ok(Some(token)) = secrets::get_gcal_refresh_token() {
         let body = form_urlencoded::Serializer::new(String::new())
             .append_pair("token", &token)
@@ -658,6 +704,9 @@ pub fn disconnect(store: &GcalStore) -> Result<(), String> {
 }
 
 pub fn fetch_events(store: &GcalStore) -> Result<Vec<GcalEvent>, String> {
+    if store.provider == Provider::Outlook {
+        return crate::outlook::fetch_events(store);
+    }
     let token = ensure_access_token(store)?;
     let now = Utc::now();
     let time_min = now.to_rfc3339();
@@ -723,6 +772,9 @@ pub fn create_event(
     start_time: Option<&str>,
     duration_mins: Option<i64>,
 ) -> Result<Vec<GcalEvent>, String> {
+    if store.provider == Provider::Outlook {
+        return crate::outlook::create_event(store, title, date_key, start_time, duration_mins);
+    }
     let payload = build_event_payload(title, date_key, start_time, duration_mins)?;
     let body = serde_json::to_string(&payload).map_err(|e| format!("JSON error: {e}"))?;
     let token = ensure_access_token(store)?;
@@ -751,6 +803,18 @@ fn event_url(event_id: &str) -> Result<String, String> {
     Ok(url.to_string())
 }
 
+/// PATCH merges nested objects, so switching between all-day and timed must null the other field.
+fn clear_other_time_kind(payload: &mut serde_json::Value) {
+    for side in ["start", "end"] {
+        let unused = if payload[side].get("date").is_some() {
+            "dateTime"
+        } else {
+            "date"
+        };
+        payload[side][unused] = serde_json::Value::Null;
+    }
+}
+
 pub fn update_event(
     store: &GcalStore,
     event_id: &str,
@@ -759,7 +823,18 @@ pub fn update_event(
     start_time: Option<&str>,
     duration_mins: Option<i64>,
 ) -> Result<Vec<GcalEvent>, String> {
-    let payload = build_event_payload(title, date_key, start_time, duration_mins)?;
+    if store.provider == Provider::Outlook {
+        return crate::outlook::update_event(
+            store,
+            event_id,
+            title,
+            date_key,
+            start_time,
+            duration_mins,
+        );
+    }
+    let mut payload = build_event_payload(title, date_key, start_time, duration_mins)?;
+    clear_other_time_kind(&mut payload);
     let body = serde_json::to_string(&payload).map_err(|e| format!("JSON error: {e}"))?;
     let token = ensure_access_token(store)?;
     let target = event_url(event_id)?;
@@ -781,6 +856,9 @@ pub fn update_event(
 }
 
 pub fn delete_event(store: &GcalStore, event_id: &str) -> Result<Vec<GcalEvent>, String> {
+    if store.provider == Provider::Outlook {
+        return crate::outlook::delete_event(store, event_id);
+    }
     let token = ensure_access_token(store)?;
     let target = event_url(event_id)?;
 

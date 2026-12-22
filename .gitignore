@@ -14,3 +14,10 @@ mockups/*
 !mockups/d-ciel.html
 PROMPT_*.md
 HANDOFF.md
+
+# Credentials must never be committed
+client_secret*.json
+credentials*.json
+token*.json
+*.pem
+*.key

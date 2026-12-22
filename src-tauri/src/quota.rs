@@ -1,3 +1,4 @@
+use chrono::Datelike;
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -277,6 +278,126 @@ pub fn parse_claude_statusline_stdin(raw: &str, fetched_at: i64) -> Option<Quota
         fetched_at,
         status: QuotaStatus::Ok,
     })
+}
+
+/// Parses "Dec 22, 5pm (America/New_York)"; the date is omitted by some CLI versions.
+fn parse_claude_reset(text: &str, now_secs: i64) -> Option<i64> {
+    let (when, zone) = text.trim().split_once(" (")?;
+    let zone: chrono_tz::Tz = zone.split(')').next()?.parse().ok()?;
+    let (date, time) = match when.split_once(", ").or_else(|| when.split_once(" at ")) {
+        Some((date, time)) => (Some(date), time),
+        None => (None, when),
+    };
+
+    let time = time.trim().to_ascii_lowercase();
+    let (clock, pm) = match time.strip_suffix("pm") {
+        Some(rest) => (rest, true),
+        None => (time.strip_suffix("am")?, false),
+    };
+    let (hour, minute) = clock.split_once(':').unwrap_or((clock, "0"));
+    let hour = hour.trim().parse::<u32>().ok()? % 12 + if pm { 12 } else { 0 };
+    let minute = minute.trim().parse::<u32>().ok()?;
+
+    let now = chrono::DateTime::from_timestamp(now_secs, 0)?.with_timezone(&zone);
+    let at = |day: chrono::NaiveDate| {
+        let local = day.and_hms_opt(hour, minute, 0)?;
+        Some(local.and_local_timezone(zone).earliest()?.timestamp())
+    };
+    match date {
+        Some(date) => {
+            let (month, day) = date.trim().split_once(' ')?;
+            let month = month.parse::<chrono::Month>().ok()?.number_from_month();
+            let day = day.parse::<u32>().ok()?;
+            let this_year = at(chrono::NaiveDate::from_ymd_opt(now.year(), month, day)?)?;
+            if this_year >= now_secs - 86_400 {
+                Some(this_year)
+            } else {
+                at(chrono::NaiveDate::from_ymd_opt(now.year() + 1, month, day)?)
+            }
+        }
+        None => {
+            let today = at(now.date_naive())?;
+            if today >= now_secs {
+                Some(today)
+            } else {
+                at(now.date_naive().succ_opt()?)
+            }
+        }
+    }
+}
+
+/// Reads the plan limits out of `claude -p /usage`. None when the CLI is not on a subscription login.
+pub fn parse_claude_usage(text: &str, now_secs: i64, fetched_at: i64) -> Option<Quota> {
+    let mut windows = Vec::new();
+    for (prefix, label) in [
+        ("Current session:", "5 giờ"),
+        ("Current week (all models):", "7 ngày"),
+    ] {
+        let Some(rest) = text.lines().find_map(|l| l.trim().strip_prefix(prefix)) else {
+            continue;
+        };
+        let Some(used) = rest
+            .split_once("% used")
+            .and_then(|(n, _)| n.trim().parse::<f64>().ok())
+        else {
+            continue;
+        };
+        windows.push(QuotaWindow {
+            label: label.to_string(),
+            used_percent: used.clamp(0.0, 100.0),
+            resets_at: rest
+                .split_once("resets ")
+                .and_then(|(_, when)| parse_claude_reset(when, now_secs)),
+        });
+    }
+    if windows.is_empty() {
+        return None;
+    }
+    Some(Quota {
+        provider: QuotaProvider::Claude,
+        windows,
+        fetched_at,
+        status: QuotaStatus::Ok,
+    })
+}
+
+fn find_claude() -> Option<PathBuf> {
+    if let Some(p) = which("claude.exe").or_else(|| which("claude.cmd")) {
+        return Some(p);
+    }
+    let home = std::env::var_os("USERPROFILE")?;
+    let native = PathBuf::from(home).join(".local").join("bin").join("claude.exe");
+    native.is_file().then_some(native)
+}
+
+/// `/usage` is answered by the CLI itself, without a model call, so polling it costs no quota.
+pub fn fetch_claude_quota() -> Option<Quota> {
+    let mut cmd = Command::new(find_claude()?);
+    cmd.args([
+        "-p",
+        "/usage",
+        "--no-session-persistence",
+        "--strict-mcp-config",
+        "--setting-sources",
+        "project",
+    ])
+    .current_dir(std::env::temp_dir())
+    // Either variable would switch the CLI from the signed in plan to API billing.
+    .env_remove("ANTHROPIC_API_KEY")
+    .env_remove("ANTHROPIC_AUTH_TOKEN")
+    .env_remove("ANTHROPIC_BASE_URL")
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null());
+    hide_window(&mut cmd);
+
+    let out = cmd.output().ok()?;
+    let fetched_at = now_millis();
+    parse_claude_usage(
+        &String::from_utf8_lossy(&out.stdout),
+        fetched_at / 1000,
+        fetched_at,
+    )
 }
 
 pub fn load_claude_quota(path: &Path, now_ms: i64) -> Quota {
@@ -648,5 +769,39 @@ mod tests {
         assert_eq!(parse_iso_utc_secs("1970-01-02T01:02:03Z"), Some(90123));
         assert_eq!(parse_iso_utc_secs("2026-12-22T20:00:00.500Z"), parse_iso_utc_secs("2026-12-22T20:00:00Z"));
         assert_eq!(parse_iso_utc_secs("invalid"), None);
+    }
+
+    #[test]
+    fn parses_plan_limits_from_the_usage_command() {
+        let text = "You are currently using your subscription to power your Claude Code usage\n\n\
+            Current session: 25% used · 2h of 5h · resets Dec 22, 5pm (America/New_York)\n\
+            Current week (all models): 40% used · day 2 of 7 · resets Dec 27, 6:30pm (America/New_York)\n";
+        let now = parse_iso_utc_secs("2026-12-22T19:00:00Z").unwrap();
+        let q = parse_claude_usage(text, now, 1).expect("plan limits");
+        assert_eq!(q.windows.len(), 2);
+        assert_eq!(q.windows[0].label, "5 giờ");
+        assert_eq!(q.windows[0].used_percent, 25.0);
+        assert_eq!(q.windows[0].resets_at, parse_iso_utc_secs("2026-12-22T22:00:00Z"));
+        assert_eq!(q.windows[1].used_percent, 40.0);
+        assert_eq!(q.windows[1].resets_at, parse_iso_utc_secs("2026-12-27T23:30:00Z"));
+    }
+
+    #[test]
+    fn reset_times_roll_over_to_the_next_day_and_year() {
+        let now = parse_iso_utc_secs("2026-12-31T23:00:00Z").unwrap();
+        assert_eq!(
+            parse_claude_reset("Jan 2, 9am (UTC)", now),
+            parse_iso_utc_secs("2027-01-02T09:00:00Z")
+        );
+        assert_eq!(
+            parse_claude_reset("1am (UTC)", now),
+            parse_iso_utc_secs("2027-01-01T01:00:00Z")
+        );
+        assert_eq!(parse_claude_reset("soon", now), None);
+    }
+
+    #[test]
+    fn api_key_output_has_no_plan_limits() {
+        assert_eq!(parse_claude_usage("Estimated cost: $0.0000", 0, 0), None);
     }
 }

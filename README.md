@@ -21,18 +21,9 @@ The default hotkey is `Ctrl+Alt+Space`. If another app already owns it, Ciel fal
 |---|---|---|
 | Codex | `codex app-server` | Codex installed and signed in |
 | Antigravity | `agy usage --json` | The `agy` CLI installed and signed in |
-| Claude Code | Status line input | The setting below |
+| Claude Code | `claude -p /usage`, no model call | Claude Code signed in with a Pro or Max plan |
 
-Claude quota only updates while you use Claude Code in a terminal. To connect it, add this to `~/.claude/settings.json`, with your own user name in the path:
-
-```json
-{
-  "statusLine": {
-    "type": "command",
-    "command": "\"C:\\Users\\YOU\\AppData\\Local\\Ciel\\ciel.exe\" --claude-statusline"
-  }
-}
-```
+If Claude Code is signed in with an API key instead, Ciel can only read the numbers from the status line: set `statusLine.command` in `~/.claude/settings.json` to `ciel.exe --claude-statusline`.
 
 ## Install
 
@@ -68,15 +59,27 @@ To create your own Desktop OAuth client:
 
 1. Open [Google Cloud Console](https://console.cloud.google.com/) and create or pick a project.
 2. Go to **APIs & Services > Library**, search for **Google Calendar API**, and enable it.
-3. Go to **APIs & Services > OAuth consent screen** (or **Google Auth platform**): choose **External**, fill in the app name and email, add the scope `https://www.googleapis.com/auth/calendar.events`, and add your own Google account under **Test users**.
+3. Go to **APIs & Services > OAuth consent screen** (or **Google Auth platform**): choose **External**, fill in the app name and email, then press **Publish app** under **Audience**. While the app stays in Testing, Google expires the sign in after 7 days.
 4. Go to **Credentials > Create credentials > OAuth client ID**, choose **Desktop app**, and create it.
 5. Copy the **Client ID** and **Client secret**, open **Ciel > Settings > Google Calendar**, paste both, click **Save keys**, then click **Connect**.
 
 Ciel uses the system browser with loopback redirect (`http://127.0.0.1:<random port>`), PKCE `S256` and `state` verification. Client ID, Client secret and the refresh token are stored only in Windows Credential Manager (never in JSON, logs or git). Clicking **Disconnect** revokes the token at `https://oauth2.googleapis.com/revoke` and removes it locally.
 
+## Outlook Calendar (optional)
+
+Every step below is also inside the app, under each field in Settings.
+
+**Read only, easiest.** In Outlook on the web open Settings, Calendar, Shared calendars, publish a calendar with "Can view all details", and paste the ICS link into Ciel.
+
+**Two-way.** Register an app in [Microsoft Entra](https://entra.microsoft.com/): pick account types that include personal Microsoft accounts, add the platform **Mobile and desktop applications** with redirect `http://localhost`, and add the delegated Microsoft Graph permission `Calendars.ReadWrite`. Paste the Application (client) ID into Ciel, save, then connect. No client secret is used. Some school tenants block app registration or consent.
+
+## Apple Calendar (read only)
+
+On iPhone open Calendar, Calendars, tap the i next to an iCloud calendar, turn on Public Calendar and share the link. Paste the `webcal://` link into Ciel. Anyone holding that link can read the calendar.
+
 ## Security
 
-* The Canvas feed link is stored in Windows Credential Manager, never in JSON, logs or git.
+* Calendar links, OAuth client IDs and refresh tokens are stored in Windows Credential Manager, never in JSON, logs or git.
 * Ciel reads no tokens or cookies from Claude, Codex or Antigravity.
 * `git` runs with an argument list, not a shell string. Only `https://` links are opened.
 * Calendar text is always rendered as plain text.

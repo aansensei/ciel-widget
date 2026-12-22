@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { CielLogo, CrystalDefs, HeroScene } from "./components/CrystalArt";
 import { GcalEventForm, type GcalFormValues } from "./components/GcalEventForm";
+import { QuitDialog } from "./components/QuitDialog";
 import { ProjectForm, type ProjectFormValues } from "./components/ProjectForm";
 import { SettingsView } from "./components/SettingsView";
 import {
@@ -36,6 +37,7 @@ import {
   type AppSnapshot,
   type DeadlineItem,
   type DeadlinesView,
+  type CalendarProvider,
   type GcalEvent,
   type GcalView,
   type NextActionResponse,
@@ -47,12 +49,15 @@ import { STRINGS, windowLabel, type Language, type Strings } from "./i18n";
 
 const EMPTY_DEADLINES: DeadlinesView = {
   hasFeedUrl: false,
+  hasOutlookLink: false,
+  hasAppleLink: false,
   fetchedAt: null,
   error: null,
   items: [],
 };
 
 const EMPTY_GCAL: GcalView = {
+  provider: "google",
   hasCredentials: false,
   connected: false,
   connecting: false,
@@ -254,12 +259,9 @@ export function App() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
   const [deadlines, setDeadlines] = useState<DeadlinesView>(EMPTY_DEADLINES);
   const [gcal, setGcal] = useState<GcalView>(EMPTY_GCAL);
+  const [outlook, setOutlook] = useState<GcalView>({ ...EMPTY_GCAL, provider: "outlook" });
   const [creatingGcal, setCreatingGcal] = useState(false);
   const [editingGcalId, setEditingGcalId] = useState<string | null>(null);
-  const [gcalFeedback, setGcalFeedback] = useState<{
-    kind: "ok" | "error";
-    text: string;
-  } | null>(null);
   const [quotas, setQuotas] = useState<Quota[]>([]);
   const [projects, setProjects] = useState<ProjectView[]>([]);
   const [nextState, setNextState] = useState<NextActionResponse>(EMPTY_NEXT);
@@ -270,6 +272,7 @@ export function App() {
   const [projectError, setProjectError] = useState<string | null>(null);
   const [refreshingQuotas, setRefreshingQuotas] = useState(false);
   const [view, setView] = useState<"home" | "settings">("home");
+  const [confirmQuit, setConfirmQuit] = useState(false);
   const [showDone, setShowDone] = useState(false);
   const [nowDate, setNowDate] = useState(() => new Date());
   const [hotkeyFeedback, setHotkeyFeedback] = useState<{
@@ -293,7 +296,8 @@ export function App() {
     Promise.all([
       invoke<AppSnapshot>("get_app_state"),
       invoke<DeadlinesView>("get_deadlines"),
-      invoke<GcalView>("get_gcal"),
+      invoke<GcalView>("get_gcal", { provider: "google" }),
+      invoke<GcalView>("get_gcal", { provider: "outlook" }),
       invoke<Quota[]>("get_quotas"),
       invoke<ProjectView[]>("get_projects"),
     ])
@@ -302,6 +306,7 @@ export function App() {
           initialState,
           initialDeadlines,
           initialGcal,
+          initialOutlook,
           initialQuotas,
           initialProjects,
         ]) => {
@@ -309,6 +314,7 @@ export function App() {
           setSnapshot(initialState);
           setDeadlines(initialDeadlines);
           setGcal(initialGcal);
+          setOutlook(initialOutlook);
           setQuotas(initialQuotas);
           setProjects(initialProjects);
           requestAnimationFrame(() => {
@@ -334,7 +340,7 @@ export function App() {
       }
     );
     const unlistenGcal = listen<GcalView>("ciel://gcal-changed", (ev) => {
-      setGcal(ev.payload);
+      (ev.payload.provider === "outlook" ? setOutlook : setGcal)(ev.payload);
     });
     const unlistenQuotas = listen<Quota[]>("ciel://quotas-changed", (ev) => {
       setQuotas(ev.payload);
@@ -349,7 +355,6 @@ export function App() {
       setView("settings");
       setHotkeyFeedback(null);
       setCanvasFeedback(null);
-      setGcalFeedback(null);
     });
 
     return () => {
@@ -377,12 +382,11 @@ export function App() {
     invoke<NextActionResponse>("get_next_action", { skipIndex })
       .then((res) => setNextState(res))
       .catch(() => {});
-  }, [snapshot, deadlines, gcal, quotas, projects, skipIndex]);
+  }, [snapshot, deadlines, gcal, outlook, quotas, projects, skipIndex]);
 
   const handleLanguageChange = useCallback(async (next: Language) => {
     setHotkeyFeedback(null);
     setCanvasFeedback(null);
-    setGcalFeedback(null);
     setProjectError(null);
     try {
       await invoke("set_language", { language: next });
@@ -392,18 +396,35 @@ export function App() {
   }, []);
 
   const heroAction = nextState.action;
+  const providers = [gcal, outlook].filter((c) => c.connected).map((c) => c.provider);
+  const hasCalendar =
+    providers.length > 0 ||
+    deadlines.hasFeedUrl ||
+    deadlines.hasOutlookLink ||
+    deadlines.hasAppleLink;
 
   type UpNextRow =
     | { source: "canvas"; dueAt: number; key: string; item: DeadlineItem }
-    | { source: "gcal"; dueAt: number; key: string; event: GcalEvent };
+    | { source: "gcal"; dueAt: number; key: string; provider: CalendarProvider; event: GcalEvent };
 
   const { upcomingRows, doneItems } = useMemo(() => {
     const pendingCanvas = deadlines.items
       .filter((i) => !i.completed && i.dueAt >= nowSecs - 7 * 86400)
       .filter((i) => !(heroAction?.kind === "deadline" && heroAction.id === i.uid));
-    const pendingGcal = gcal.events.filter(
-      (ev) => !(heroAction?.kind === "deadline" && heroAction.id === `gcal:${ev.id}`)
-    );
+    const pendingEvents = [gcal, outlook].flatMap((account) => {
+      const prefix = account.provider === "google" ? "gcal" : "outlook";
+      return account.events
+        .filter(
+          (ev) => !(heroAction?.kind === "deadline" && heroAction.id === `${prefix}:${ev.id}`)
+        )
+        .map((event) => ({
+          source: "gcal" as const,
+          dueAt: event.dueAt,
+          key: `${prefix}:${event.id}`,
+          provider: account.provider,
+          event,
+        }));
+    });
     const merged: UpNextRow[] = [
       ...pendingCanvas.map((item) => ({
         source: "canvas" as const,
@@ -411,17 +432,12 @@ export function App() {
         key: item.uid,
         item,
       })),
-      ...pendingGcal.map((event) => ({
-        source: "gcal" as const,
-        dueAt: event.dueAt,
-        key: `gcal:${event.id}`,
-        event,
-      })),
+      ...pendingEvents,
     ];
     merged.sort((a, b) => a.dueAt - b.dueAt);
     const done = deadlines.items.filter((i) => i.completed);
     return { upcomingRows: merged, doneItems: done };
-  }, [deadlines.items, gcal.events, nowSecs, heroAction]);
+  }, [deadlines.items, gcal, outlook, nowSecs, heroAction]);
 
   const handleTogglePin = useCallback(async () => {
     try {
@@ -506,87 +522,50 @@ export function App() {
     }
   }, [t]);
 
-  const handleSaveGcalCredentials = useCallback(
-    async (clientId: string, clientSecret: string) => {
-      setGcalFeedback(null);
-      try {
-        const next = await invoke<GcalView>("save_gcal_credentials", {
-          clientId,
-          clientSecret,
-        });
-        setGcal(next);
-        setGcalFeedback({ kind: "ok", text: t.gcalKeysSaved });
-      } catch (err) {
-        setGcalFeedback({ kind: "error", text: String(err) });
-      }
-    },
-    [t]
-  );
-
-  const handleClearGcalCredentials = useCallback(async () => {
-    setGcalFeedback(null);
-    try {
-      const next = await invoke<GcalView>("clear_gcal_credentials");
-      setGcal(next);
-      setGcalFeedback({ kind: "ok", text: t.gcalKeysRemoved });
-    } catch (err) {
-      setGcalFeedback({ kind: "error", text: String(err) });
-    }
-  }, [t]);
-
-  const handleConnectGcal = useCallback(async () => {
-    setGcalFeedback(null);
-    try {
-      const next = await invoke<GcalView>("connect_gcal");
-      setGcal(next);
-      setGcalFeedback({ kind: "ok", text: t.gcalConnected });
-    } catch (err) {
-      setGcalFeedback({ kind: "error", text: String(err) });
-    }
-  }, [t]);
-
-  const handleDisconnectGcal = useCallback(async () => {
-    setGcalFeedback(null);
-    try {
-      const next = await invoke<GcalView>("disconnect_gcal");
-      setGcal(next);
-      setGcalFeedback({ kind: "ok", text: t.gcalDisconnected });
-    } catch (err) {
-      setGcalFeedback({ kind: "error", text: String(err) });
-    }
-  }, [t]);
-
-  const handleCreateGcalEvent = useCallback(async (values: GcalFormValues) => {
-    const next = await invoke<GcalView>("create_gcal_event", {
-      title: values.title,
-      dateKey: values.dateKey,
-      startTime: values.startTime || null,
-      durationMins: 60,
-    });
-    setGcal(next);
-    setCreatingGcal(false);
+  const applyCalendar = useCallback((view: GcalView) => {
+    (view.provider === "outlook" ? setOutlook : setGcal)(view);
   }, []);
 
-  const handleUpdateGcalEvent = useCallback(
-    async (eventId: string, values: GcalFormValues) => {
-      const next = await invoke<GcalView>("update_gcal_event", {
-        eventId,
+  const handleCreateGcalEvent = useCallback(
+    async (values: GcalFormValues) => {
+      const next = await invoke<GcalView>("create_gcal_event", {
+        provider: values.provider,
         title: values.title,
         dateKey: values.dateKey,
         startTime: values.startTime || null,
-        durationMins: null,
+        durationMins: 60,
       });
-      setGcal(next);
-      setEditingGcalId(null);
+      applyCalendar(next);
+      setCreatingGcal(false);
     },
-    []
+    [applyCalendar]
   );
 
-  const handleDeleteGcalEvent = useCallback(async (eventId: string) => {
-    const next = await invoke<GcalView>("delete_gcal_event", { eventId });
-    setGcal(next);
-    setEditingGcalId(null);
-  }, []);
+  const handleUpdateGcalEvent = useCallback(
+    async (provider: CalendarProvider, event: GcalEvent, values: GcalFormValues) => {
+      const next = await invoke<GcalView>("update_gcal_event", {
+        provider,
+        eventId: event.id,
+        title: values.title,
+        dateKey: values.dateKey,
+        startTime: values.startTime || null,
+        // The length only carries over while the event stays all-day or stays timed.
+        durationMins: event.allDay === !values.startTime ? event.durationMins : null,
+      });
+      applyCalendar(next);
+      setEditingGcalId(null);
+    },
+    [applyCalendar]
+  );
+
+  const handleDeleteGcalEvent = useCallback(
+    async (provider: CalendarProvider, eventId: string) => {
+      const next = await invoke<GcalView>("delete_gcal_event", { provider, eventId });
+      applyCalendar(next);
+      setEditingGcalId(null);
+    },
+    [applyCalendar]
+  );
 
   const handleRefreshQuotas = useCallback(async () => {
     setRefreshingQuotas(true);
@@ -703,6 +682,8 @@ export function App() {
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
+      // The quit dialog handles its own keys.
+      if (confirmQuit) return;
       if (e.key === "Escape") {
         if (creatingProj || editingProjId || creatingGcal || editingGcalId) {
           setCreatingProj(false);
@@ -741,6 +722,7 @@ export function App() {
     snapshot,
     handleHide,
     handlePrimaryAction,
+    confirmQuit,
   ]);
 
   if (!snapshot) return null;
@@ -797,6 +779,7 @@ export function App() {
           snapshot={snapshot}
           deadlines={deadlines}
           gcal={gcal}
+          outlook={outlook}
           onBack={() => setView("home")}
           onThemeChange={handleThemeChange}
           onLanguageChange={handleLanguageChange}
@@ -806,14 +789,9 @@ export function App() {
           onSaveCanvasUrl={handleSaveCanvasUrl}
           onClearCanvasUrl={handleClearCanvasUrl}
           onRefreshDeadlines={handleRefreshDeadlines}
-          onSaveGcalCredentials={handleSaveGcalCredentials}
-          onClearGcalCredentials={handleClearGcalCredentials}
-          onConnectGcal={handleConnectGcal}
-          onDisconnectGcal={handleDisconnectGcal}
           onHide={handleHide}
           hotkeyFeedback={hotkeyFeedback}
           canvasFeedback={canvasFeedback}
-          gcalFeedback={gcalFeedback}
         />
       </>
     );
@@ -872,11 +850,20 @@ export function App() {
               className="icon-btn"
               aria-label={t.quit}
               title={t.quit}
-              onClick={() => void invoke("quit_app")}
+              onClick={() => setConfirmQuit(true)}
             >
               <X size={16} strokeWidth={1.85} />
             </button>
           </div>
+
+          {confirmQuit && (
+            <QuitDialog
+              t={t}
+              onHide={() => void handleHide()}
+              onQuit={() => void invoke("quit_app")}
+              onClose={() => setConfirmQuit(false)}
+            />
+          )}
 
           <div className="now">
             {heroAction ? (
@@ -964,14 +951,18 @@ export function App() {
             <div className="section-head">
               <h2 className="section-title">{t.next}</h2>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                {(deadlines.fetchedAt || gcal.fetchedAt) && (
+                {(deadlines.fetchedAt || gcal.fetchedAt || outlook.fetchedAt) && (
                   <span className="section-meta">
                     {formatShortTime(
-                      Math.max(deadlines.fetchedAt ?? 0, gcal.fetchedAt ?? 0)
+                      Math.max(
+                        deadlines.fetchedAt ?? 0,
+                        gcal.fetchedAt ?? 0,
+                        outlook.fetchedAt ?? 0
+                      )
                     )}
                   </span>
                 )}
-                {gcal.connected && (
+                {providers.length > 0 && (
                   <button
                     type="button"
                     className="mini-icon-btn"
@@ -991,6 +982,7 @@ export function App() {
             {creatingGcal && (
               <GcalEventForm
                 t={t}
+                providers={providers}
                 onSave={handleCreateGcalEvent}
                 onCancel={() => setCreatingGcal(false)}
               />
@@ -1000,14 +992,15 @@ export function App() {
               upcomingRows.slice(0, 14).map((row) => {
                 if (row.source === "gcal") {
                   const ev = row.event;
-                  if (editingGcalId === ev.id) {
+                  if (editingGcalId === row.key) {
                     return (
                       <GcalEventForm
                         key={row.key}
                         initial={ev}
                         t={t}
-                        onSave={(vals) => handleUpdateGcalEvent(ev.id, vals)}
-                        onDelete={() => handleDeleteGcalEvent(ev.id)}
+                        providers={providers}
+                        onSave={(vals) => handleUpdateGcalEvent(row.provider, ev, vals)}
+                        onDelete={() => handleDeleteGcalEvent(row.provider, ev.id)}
                         onCancel={() => setEditingGcalId(null)}
                       />
                     );
@@ -1021,7 +1014,7 @@ export function App() {
                       key={row.key}
                       onClick={() => {
                         setCreatingGcal(false);
-                        setEditingGcalId(ev.id);
+                        setEditingGcalId(row.key);
                       }}
                     >
                       <span className="date">
@@ -1031,7 +1024,7 @@ export function App() {
                       <div className="t">
                         <p title={ev.title}>{ev.title}</p>
                         <small>
-                          {t.gcalTag}
+                          {row.provider === "google" ? "Google" : "Outlook"}
                           {ev.allDay
                             ? ` · ${t.gcalAllDay}`
                             : ev.startTime
@@ -1060,7 +1053,13 @@ export function App() {
                       <p title={item.title}>{item.title}</p>
                       <small>
                         {item.course ??
-                          (item.kind === "assignment" ? t.assignment : t.event)}
+                          (item.uid.startsWith("outlook-link:")
+                            ? "Outlook"
+                            : item.uid.startsWith("apple-link:")
+                              ? "Apple"
+                              : item.kind === "assignment"
+                                ? t.assignment
+                                : t.event)}
                       </small>
                     </div>
                     <span className="when">{rel.short}</span>
@@ -1082,12 +1081,12 @@ export function App() {
                 </span>
                 <div className="t">
                   <p>
-                    {deadlines.hasFeedUrl || gcal.connected
+                    {hasCalendar
                       ? t.nothingElse
                       : t.noCanvas}
                   </p>
                   <small>
-                    {deadlines.hasFeedUrl || gcal.connected
+                    {hasCalendar
                       ? t.upToDate
                       : t.pasteFeed}
                   </small>

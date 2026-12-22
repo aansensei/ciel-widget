@@ -51,6 +51,8 @@ pub struct DeadlinesCache {
 #[serde(rename_all = "camelCase")]
 pub struct DeadlinesView {
     pub has_feed_url: bool,
+    pub has_outlook_link: bool,
+    pub has_apple_link: bool,
     pub fetched_at: Option<i64>,
     pub error: Option<String>,
     pub items: Vec<DeadlineItem>,
@@ -190,9 +192,16 @@ fn resolve_tz(tzid: &str) -> Option<Tz> {
         "Central Standard Time" => Some(chrono_tz::America::Chicago),
         "Mountain Standard Time" => Some(chrono_tz::America::Denver),
         "Pacific Standard Time" => Some(chrono_tz::America::Los_Angeles),
+        "SE Asia Standard Time" => Some(chrono_tz::Asia::Ho_Chi_Minh),
+        "Alaskan Standard Time" => Some(chrono_tz::America::Anchorage),
+        "Hawaiian Standard Time" => Some(chrono_tz::Pacific::Honolulu),
         "UTC" | "GMT" | "Coordinated Universal Time" => Some(chrono_tz::UTC),
         _ => None,
     }
+}
+
+fn iana_name(tzid: &str) -> String {
+    resolve_tz(tzid).map_or_else(|| tzid.to_string(), |tz| tz.name().to_string())
 }
 
 fn parse_naive_date(val: &str) -> Option<NaiveDate> {
@@ -274,7 +283,7 @@ fn expand_rrule_instances(
     let dtstart_line = if all_day {
         format!("DTSTART;VALUE=DATE:{}", &dtstart_val[..8.min(dtstart_val.len())])
     } else if let Some(tz) = tzid {
-        format!("DTSTART;TZID={tz}:{dtstart_val}")
+        format!("DTSTART;TZID={}:{dtstart_val}", iana_name(&tz))
     } else {
         format!("DTSTART:{dtstart_val}")
     };
@@ -284,7 +293,7 @@ fn expand_rrule_instances(
         if prop.name.eq_ignore_ascii_case("EXDATE") {
             if let Some(val) = prop.value.as_deref() {
                 if let Some(tz) = get_param(prop, "TZID") {
-                    lines.push(format!("EXDATE;TZID={tz}:{val}"));
+                    lines.push(format!("EXDATE;TZID={}:{val}", iana_name(&tz)));
                 } else if is_date_only(prop, val) {
                     lines.push(format!("EXDATE;VALUE=DATE:{val}"));
                 } else {
@@ -424,13 +433,13 @@ pub fn fetch_ics_text(url: &str) -> Result<String, String> {
     let mut resp = agent
         .get(url)
         .call()
-        .map_err(|_| crate::lang::tr("Không tải được lịch Canvas (kiểm tra mạng hoặc link feed)", "Could not download the Canvas calendar (check your network or the feed link)").to_string())?;
+        .map_err(|_| crate::lang::tr("Không tải được lịch (kiểm tra mạng hoặc link)", "Could not download the calendar (check your network or the link)").to_string())?;
     let body = resp
         .body_mut()
         .with_config()
         .limit(MAX_ICS_BYTES)
         .read_to_string()
-        .map_err(|_| crate::lang::tr("Không đọc được nội dung lịch Canvas", "Could not read the Canvas calendar").to_string())?;
+        .map_err(|_| crate::lang::tr("Không đọc được nội dung lịch", "Could not read the calendar").to_string())?;
     Ok(body)
 }
 
@@ -597,5 +606,16 @@ END:VCALENDAR\r\n";
             split_summary_course("[Only Bracket]"),
             ("[Only Bracket]".to_string(), None)
         );
+    }
+
+    #[test]
+    fn weekly_events_with_windows_zone_names_still_repeat() {
+        let raw = "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:class-1\nSUMMARY:Class\n\
+            DTSTART;TZID=Central Standard Time:20260901T090000\nRRULE:FREQ=WEEKLY\n\
+            END:VEVENT\nEND:VCALENDAR\n";
+        let now = 1_797_000_000;
+        let items = parse_ics_feed(raw, now, &HashSet::new()).expect("parsed");
+        assert!(items.len() > 3, "expected weekly instances, got {}", items.len());
+        assert!(items.iter().all(|item| item.due_at >= now - PAST_HORIZON_DAYS * 86_400));
     }
 }
