@@ -15,8 +15,10 @@ import {
   GitBranch,
   Maximize2,
   Minimize2,
+  Pencil,
   Pin,
   PinOff,
+  Plus,
   RefreshCw,
   Settings,
   Shuffle,
@@ -25,6 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { CielLogo, CrystalDefs, HeroScene } from "./components/CrystalArt";
+import { ProjectForm, type ProjectFormValues } from "./components/ProjectForm";
 import { SettingsView } from "./components/SettingsView";
 import {
   QUOTA_LABELS,
@@ -199,6 +202,8 @@ export function App() {
   const [nextState, setNextState] = useState<NextActionResponse>(EMPTY_NEXT);
   const [skipIndex, setSkipIndex] = useState(0);
   const [expandedProjId, setExpandedProjId] = useState<string | null>(null);
+  const [editingProjId, setEditingProjId] = useState<string | null>(null);
+  const [creatingProj, setCreatingProj] = useState(false);
   const [projectError, setProjectError] = useState<string | null>(null);
   const [refreshingQuotas, setRefreshingQuotas] = useState(false);
   const [view, setView] = useState<"home" | "settings">("home");
@@ -435,10 +440,39 @@ export function App() {
       const next = await invoke<ProjectView[]>("remove_project", { id });
       setProjects(next);
       setExpandedProjId((cur) => (cur === id ? null : cur));
+      setEditingProjId((cur) => (cur === id ? null : cur));
     } catch (err) {
       setProjectError(String(err));
     }
   }, []);
+
+  const handleCreateProject = useCallback(async (values: ProjectFormValues) => {
+    const next = await invoke<ProjectView[]>("create_project", {
+      name: values.name,
+      nextStep: values.nextStep || null,
+      url: values.url || null,
+      dueAt: values.dueAt,
+    });
+    setProjects(next);
+    setCreatingProj(false);
+    setProjectError(null);
+  }, []);
+
+  const handleUpdateProject = useCallback(
+    async (id: string, values: ProjectFormValues) => {
+      const next = await invoke<ProjectView[]>("update_project", {
+        id,
+        name: values.name,
+        nextStep: values.nextStep || null,
+        url: values.url || null,
+        dueAt: values.dueAt,
+      });
+      setProjects(next);
+      setEditingProjId(null);
+      setProjectError(null);
+    },
+    []
+  );
 
   const handleToggleCompleted = useCallback(async (uid: string) => {
     try {
@@ -492,7 +526,10 @@ export function App() {
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
-        if (view === "settings") {
+        if (creatingProj || editingProjId) {
+          setCreatingProj(false);
+          setEditingProjId(null);
+        } else if (view === "settings") {
           setView("home");
         } else {
           void handleHide();
@@ -502,6 +539,8 @@ export function App() {
       if (
         e.key === "Enter" &&
         view === "home" &&
+        !creatingProj &&
+        !editingProjId &&
         snapshot &&
         !snapshot.collapsed &&
         document.activeElement === document.body
@@ -511,7 +550,7 @@ export function App() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [view, snapshot, handleHide, handlePrimaryAction]);
+  }, [view, creatingProj, editingProjId, snapshot, handleHide, handlePrimaryAction]);
 
   if (!snapshot) return null;
 
@@ -814,7 +853,29 @@ export function App() {
           </section>
 
           <section>
-            <h2 className="section-title">{t.inProgress}</h2>
+            <div className="section-head">
+              <h2 className="section-title">{t.inProgress}</h2>
+              <button
+                type="button"
+                className="mini-icon-btn"
+                aria-label={t.addProject}
+                title={t.addProject}
+                onClick={() => {
+                  setEditingProjId(null);
+                  setExpandedProjId(null);
+                  setCreatingProj((v) => !v);
+                }}
+              >
+                <Plus size={13} strokeWidth={2} />
+              </button>
+            </div>
+            {creatingProj && (
+              <ProjectForm
+                t={t}
+                onSave={handleCreateProject}
+                onCancel={() => setCreatingProj(false)}
+              />
+            )}
             {projectError && (
               <div className="notice" role="alert" style={{ margin: "0 8px 6px" }}>
                 <AlertCircle size={14} strokeWidth={1.85} />
@@ -824,7 +885,19 @@ export function App() {
             {projects.length > 0 ? (
               projects.map((proj) => {
                 const isOpen = expandedProjId === proj.id;
+                const isEditing = editingProjId === proj.id;
                 const Icon = proj.git?.isRepo ? GitBranch : Folder;
+                if (isEditing) {
+                  return (
+                    <ProjectForm
+                      key={proj.id}
+                      initial={proj}
+                      t={t}
+                      onSave={(vals) => handleUpdateProject(proj.id, vals)}
+                      onCancel={() => setEditingProjId(null)}
+                    />
+                  );
+                }
                 return (
                   <div
                     className={`proj-wrap ${isOpen ? "is-open" : ""}`}
@@ -904,6 +977,18 @@ export function App() {
                         )}
                         <button
                           type="button"
+                          className="chip-btn"
+                          aria-label={t.editProject}
+                          onClick={() => {
+                            setCreatingProj(false);
+                            setEditingProjId(proj.id);
+                          }}
+                        >
+                          <Pencil size={11} strokeWidth={1.85} />
+                          {t.editProject}
+                        </button>
+                        <button
+                          type="button"
                           className="chip-btn is-danger"
                           aria-label={t.remove(proj.name)}
                           onClick={() => void handleRemoveProject(proj.id)}
@@ -915,7 +1000,7 @@ export function App() {
                   </div>
                 );
               })
-            ) : (
+            ) : !creatingProj ? (
               <div className="row is-muted">
                 <span className="date" aria-hidden="true">
                   <Folder size={15} strokeWidth={1.75} />
@@ -925,7 +1010,7 @@ export function App() {
                   <small>{t.dropFolder}</small>
                 </div>
               </div>
-            )}
+            ) : null}
           </section>
         </div>
 

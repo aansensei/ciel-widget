@@ -711,6 +711,75 @@ section {
   margin-left: auto;
 }
 
+.proj-actions {
+  flex-wrap: wrap;
+}
+
+.proj-form {
+  margin: 6px 8px 8px;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--row);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.proj-form-head {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--soft);
+}
+
+.proj-form-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.proj-form-row label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--soft);
+}
+
+.proj-form .text-input {
+  height: 30px;
+  font-size: 12.5px;
+  padding: 0 8px;
+  color-scheme: dark;
+}
+
+[data-theme="light"] .proj-form .text-input {
+  color-scheme: light;
+}
+
+.proj-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 122px;
+  gap: 6px;
+}
+
+.proj-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.proj-form-actions .btn-flat {
+  height: 28px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+
+.proj-form-err {
+  font-size: 11.5px;
+  color: var(--urgent);
+  line-height: 1.3;
+}
+
 .drop-hint {
   margin: 6px 8px 0;
   padding: 8px 10px;

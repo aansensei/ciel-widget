@@ -47,6 +47,74 @@ pub fn is_safe_https_url(raw: &str) -> bool {
     crate::secrets::is_valid_https_url(raw)
 }
 
+pub fn normalize_project_fields(
+    name: &str,
+    next_step: Option<&str>,
+    url: Option<&str>,
+    due_at: Option<i64>,
+) -> Result<(String, Option<String>, Option<String>, Option<i64>), String> {
+    let clean_name = name.trim();
+    if clean_name.is_empty() {
+        return Err(crate::lang::tr("Tên việc không được để trống", "Item name cannot be empty").to_string());
+    }
+    let clean_next = next_step
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let clean_url = match url.map(str::trim).filter(|s| !s.is_empty()) {
+        None => None,
+        Some(raw) => {
+            if !crate::secrets::is_valid_https_url(raw) {
+                return Err(crate::lang::tr(
+                    "Link chỉ nhận đường dẫn https:// an toàn",
+                    "Links must start with https://",
+                )
+                .to_string());
+            }
+            Some(raw.to_string())
+        }
+    };
+    let clean_due = due_at.filter(|ts| *ts > 0);
+    Ok((clean_name.to_string(), clean_next, clean_url, clean_due))
+}
+
+pub fn build_manual_project(
+    name: &str,
+    next_step: Option<&str>,
+    url: Option<&str>,
+    due_at: Option<i64>,
+) -> Result<ProjectEntry, String> {
+    let (clean_name, clean_next, clean_url, clean_due) =
+        normalize_project_fields(name, next_step, url, due_at)?;
+    let now_ms = crate::quota::now_millis();
+    Ok(ProjectEntry {
+        id: format!("proj-{now_ms}-manual"),
+        name: clean_name,
+        folder: None,
+        url: clean_url,
+        next_step: clean_next,
+        due_at: clean_due,
+        last_modified_at: Some(now_ms / 1000),
+    })
+}
+
+pub fn apply_project_update(
+    entry: &mut ProjectEntry,
+    name: &str,
+    next_step: Option<&str>,
+    url: Option<&str>,
+    due_at: Option<i64>,
+) -> Result<(), String> {
+    let (clean_name, clean_next, clean_url, clean_due) =
+        normalize_project_fields(name, next_step, url, due_at)?;
+    entry.name = clean_name;
+    entry.next_step = clean_next;
+    entry.url = clean_url;
+    entry.due_at = clean_due;
+    entry.last_modified_at = Some(crate::quota::now_millis() / 1000);
+    Ok(())
+}
+
 pub fn build_project_from_folder(folder_path: &Path) -> Result<ProjectEntry, String> {
     if !folder_path.is_dir() {
         return Err(crate::lang::tr("Đường dẫn này không phải thư mục", "That path is not a folder").to_string());
@@ -269,5 +337,32 @@ mod tests {
         let entry = build_project_from_folder(&dir).expect("temp dir exists");
         assert_eq!(entry.folder.as_deref(), Some(dir.to_string_lossy().as_ref()));
         assert!(!entry.name.is_empty());
+    }
+
+    #[test]
+    fn manual_project_and_update_validate_fields() {
+        assert!(build_manual_project("   ", None, None, None).is_err());
+        assert!(build_manual_project("Task", None, Some("http://insecure.example"), None).is_err());
+        assert!(build_manual_project("Task", None, Some("javascript:alert(1)"), None).is_err());
+
+        let mut entry = build_manual_project(
+            "  Portfolio  ",
+            Some("  Fix contact form "),
+            Some(" https://example.com/work "),
+            Some(1_800_000_000),
+        )
+        .expect("valid manual project");
+        assert_eq!(entry.name, "Portfolio");
+        assert!(entry.folder.is_none());
+        assert_eq!(entry.next_step.as_deref(), Some("Fix contact form"));
+        assert_eq!(entry.url.as_deref(), Some("https://example.com/work"));
+        assert_eq!(entry.due_at, Some(1_800_000_000));
+
+        apply_project_update(&mut entry, "Portfolio v2", Some("  "), Some(""), None)
+            .expect("valid update clearing optional fields");
+        assert_eq!(entry.name, "Portfolio v2");
+        assert!(entry.next_step.is_none());
+        assert!(entry.url.is_none());
+        assert!(entry.due_at.is_none());
     }
 }

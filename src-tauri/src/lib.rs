@@ -15,8 +15,8 @@ use crate::ics::{
 };
 use crate::next_action::{compute_next_action, NextActionResponse};
 use crate::projects::{
-    build_project_from_folder, enrich_project, open_editor, open_folder, open_terminal,
-    ProjectEntry, ProjectView,
+    apply_project_update, build_manual_project, build_project_from_folder, enrich_project,
+    open_editor, open_folder, open_terminal, ProjectEntry, ProjectView,
 };
 use crate::quota::{
     fetch_antigravity_quota, fetch_codex_quota, handle_claude_statusline_cli, load_claude_quota,
@@ -474,6 +474,51 @@ fn update_project_next_step(
 }
 
 #[tauri::command]
+fn create_project(
+    app: AppHandle,
+    state: tauri::State<'_, ManagedState>,
+    name: String,
+    next_step: Option<String>,
+    url: Option<String>,
+    due_at: Option<i64>,
+) -> Result<Vec<ProjectView>, String> {
+    let entry = build_manual_project(&name, next_step.as_deref(), url.as_deref(), due_at)?;
+    {
+        let mut data = state.data.lock().expect("state mutex poisoned");
+        data.projects.push(entry);
+    }
+    state.save_now()?;
+    let views = projects_snapshot(&state);
+    let _ = app.emit(EVENT_PROJECTS_CHANGED, views.clone());
+    Ok(views)
+}
+
+#[tauri::command]
+fn update_project(
+    app: AppHandle,
+    state: tauri::State<'_, ManagedState>,
+    id: String,
+    name: String,
+    next_step: Option<String>,
+    url: Option<String>,
+    due_at: Option<i64>,
+) -> Result<Vec<ProjectView>, String> {
+    {
+        let mut data = state.data.lock().expect("state mutex poisoned");
+        let proj = data
+            .projects
+            .iter_mut()
+            .find(|p| p.id == id)
+            .ok_or_else(|| crate::lang::tr("Không tìm thấy việc này", "This item no longer exists").to_string())?;
+        apply_project_update(proj, &name, next_step.as_deref(), url.as_deref(), due_at)?;
+    }
+    state.save_now()?;
+    let views = projects_snapshot(&state);
+    let _ = app.emit(EVENT_PROJECTS_CHANGED, views.clone());
+    Ok(views)
+}
+
+#[tauri::command]
 fn open_project_target(
     state: tauri::State<'_, ManagedState>,
     id: String,
@@ -692,6 +737,8 @@ pub fn run() {
             refresh_quotas,
             get_projects,
             add_project_folder,
+            create_project,
+            update_project,
             remove_project,
             update_project_next_step,
             open_project_target,
