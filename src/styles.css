@@ -613,6 +613,46 @@ section {
   background: var(--urgent);
 }
 
+.q.is-stale {
+  opacity: 0.65;
+}
+
+.quota-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 6px;
+}
+
+.quota-head .section-title {
+  padding: 0;
+}
+
+.mini-icon-btn {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--soft);
+  display: grid;
+  place-items: center;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.mini-icon-btn:hover:not(:disabled) {
+  background: var(--row-active);
+  color: var(--text);
+}
+
+.mini-icon-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.mini-icon-btn:disabled {
+  opacity: 0.45;
+}
+
 /* Inline alert banner (hotkey conflict or error) */
 .notice {
   margin: 10px 16px 0;

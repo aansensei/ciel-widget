@@ -1,5 +1,6 @@
 mod hotkey;
 mod ics;
+mod quota;
 mod secrets;
 mod store;
 mod tray;
@@ -8,6 +9,10 @@ mod window;
 use crate::ics::{
     apply_completed_flags, fetch_ics_text, load_cache, parse_ics_feed, save_cache_atomic,
     DeadlinesCache, DeadlinesView, DEADLINES_CACHE_FILE,
+};
+use crate::quota::{
+    fetch_antigravity_quota, fetch_codex_quota, handle_claude_statusline_cli, load_claude_quota,
+    now_millis, Quota, QuotaProvider, QuotaStatus,
 };
 use crate::store::{load_state, AppSnapshot, ManagedState, ThemeMode, WindowPos, STATE_FILE_NAME};
 use chrono::Utc;
@@ -27,7 +32,87 @@ use std::os::windows::process::CommandExt;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 pub const EVENT_DEADLINES_CHANGED: &str = "ciel://deadlines-changed";
+pub const EVENT_QUOTAS_CHANGED: &str = "ciel://quotas-changed";
 const REFRESH_INTERVAL_SECS: u64 = 30 * 60;
+const QUOTA_REFRESH_INTERVAL_SECS: u64 = 10 * 60;
+const CLAUDE_QUOTA_FILE: &str = "claude-quota.json";
+
+pub fn default_claude_quota_path() -> PathBuf {
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        PathBuf::from(appdata)
+            .join("com.annguyen.ciel")
+            .join(CLAUDE_QUOTA_FILE)
+    } else {
+        std::env::temp_dir().join("ciel").join(CLAUDE_QUOTA_FILE)
+    }
+}
+
+pub fn run_claude_statusline_mode() -> i32 {
+    handle_claude_statusline_cli(&default_claude_quota_path())
+}
+
+pub struct QuotaStore {
+    pub claude_path: PathBuf,
+    pub codex: Mutex<Quota>,
+    pub antigravity: Mutex<Quota>,
+}
+
+impl QuotaStore {
+    pub fn new(claude_path: PathBuf) -> Self {
+        Self {
+            claude_path,
+            codex: Mutex::new(Quota {
+                provider: QuotaProvider::Codex,
+                windows: Vec::new(),
+                fetched_at: 0,
+                status: QuotaStatus::Error,
+            }),
+            antigravity: Mutex::new(Quota {
+                provider: QuotaProvider::Antigravity,
+                windows: Vec::new(),
+                fetched_at: 0,
+                status: QuotaStatus::Error,
+            }),
+        }
+    }
+
+    pub fn snapshot(&self) -> Vec<Quota> {
+        let claude = load_claude_quota(&self.claude_path, now_millis());
+        let codex = self.codex.lock().expect("codex quota poisoned").clone();
+        let agy = self
+            .antigravity
+            .lock()
+            .expect("antigravity quota poisoned")
+            .clone();
+        vec![claude, codex, agy]
+    }
+}
+
+pub fn perform_quotas_refresh(app: &AppHandle) -> Vec<Quota> {
+    let codex_handle = std::thread::spawn(fetch_codex_quota);
+    let agy_handle = std::thread::spawn(fetch_antigravity_quota);
+
+    let codex = codex_handle.join().unwrap_or(Quota {
+        provider: QuotaProvider::Codex,
+        windows: Vec::new(),
+        fetched_at: now_millis(),
+        status: QuotaStatus::Error,
+    });
+    let agy = agy_handle.join().unwrap_or(Quota {
+        provider: QuotaProvider::Antigravity,
+        windows: Vec::new(),
+        fetched_at: now_millis(),
+        status: QuotaStatus::Error,
+    });
+
+    let qs = app.state::<QuotaStore>();
+    *qs.codex.lock().expect("codex quota poisoned") = codex;
+    *qs.antigravity.lock().expect("antigravity quota poisoned") = agy;
+
+    let list = qs.snapshot();
+    let _ = app.emit(EVENT_QUOTAS_CHANGED, list.clone());
+    list
+}
 
 pub struct DeadlinesStore {
     pub cache_path: PathBuf,
@@ -248,6 +333,18 @@ fn toggle_deadline_completed(
 }
 
 #[tauri::command]
+fn get_quotas(qs: tauri::State<'_, QuotaStore>) -> Vec<Quota> {
+    qs.snapshot()
+}
+
+#[tauri::command]
+async fn refresh_quotas(app: AppHandle) -> Result<Vec<Quota>, String> {
+    tauri::async_runtime::spawn_blocking(move || perform_quotas_refresh(&app))
+        .await
+        .map_err(|e| format!("Lỗi tác vụ nền quota: {e}"))
+}
+
+#[tauri::command]
 fn open_https_url(url: String) -> Result<(), String> {
     let trimmed = url.trim();
     if !secrets::is_valid_https_url(trimmed) {
@@ -290,6 +387,7 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             let state_path = data_dir.join(STATE_FILE_NAME);
             let cache_path = data_dir.join(DEADLINES_CACHE_FILE);
+            let claude_path = data_dir.join(CLAUDE_QUOTA_FILE);
             let initial = load_state(&state_path);
             let pinned = initial.pinned;
             let collapsed = initial.collapsed;
@@ -298,6 +396,7 @@ pub fn run() {
 
             app.manage(ManagedState::new(state_path, initial));
             app.manage(DeadlinesStore::new(cache_path));
+            app.manage(QuotaStore::new(claude_path));
 
             if let Some(win) = window::main_window(app.handle()) {
                 let _ = win.set_always_on_top(pinned);
@@ -350,6 +449,13 @@ pub fn run() {
                 std::thread::sleep(Duration::from_secs(REFRESH_INTERVAL_SECS));
             });
 
+            // Background Quota refresh on startup and every 10 minutes.
+            let quota_handle = app.handle().clone();
+            std::thread::spawn(move || loop {
+                let _ = perform_quotas_refresh(&quota_handle);
+                std::thread::sleep(Duration::from_secs(QUOTA_REFRESH_INTERVAL_SECS));
+            });
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -366,6 +472,8 @@ pub fn run() {
             clear_canvas_url,
             refresh_deadlines,
             toggle_deadline_completed,
+            get_quotas,
+            refresh_quotas,
             open_https_url,
         ])
         .build(tauri::generate_context!())

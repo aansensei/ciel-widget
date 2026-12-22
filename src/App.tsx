@@ -13,16 +13,19 @@ import {
   Minimize2,
   Pin,
   PinOff,
+  RefreshCw,
   Settings,
   Shuffle,
 } from "lucide-react";
 import { CielLogo, CrystalDefs, HeroScene } from "./components/CrystalArt";
 import { SettingsView } from "./components/SettingsView";
 import {
-  QUOTA_PROVIDERS,
+  QUOTA_LABELS,
+  QUOTA_ORDER,
   type AppSnapshot,
   type DeadlineItem,
   type DeadlinesView,
+  type Quota,
   type ThemeMode,
 } from "./types";
 
@@ -114,9 +117,64 @@ function formatShortTime(ts: number | null): string {
   return `${hh}:${mm}`;
 }
 
+function formatResetTime(ts: number | null): string {
+  if (!ts) return "";
+  const d = new Date(ts * 1000);
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mo = String(d.getMonth() + 1).padStart(2, "0");
+  return `reset ${hh}:${mm} ${dd}/${mo}`;
+}
+
+function summarizeQuota(quota: Quota | undefined): {
+  remaining: number | null;
+  low: boolean;
+  stale: boolean;
+  tooltip: string;
+} {
+  if (!quota || quota.windows.length === 0) {
+    const statusText =
+      quota?.status === "not_installed"
+        ? "Chưa cài hoặc chưa gắn status line"
+        : quota?.status === "not_logged_in"
+          ? "Chưa đăng nhập"
+          : "Chưa có dữ liệu";
+    return { remaining: null, low: false, stale: false, tooltip: statusText };
+  }
+
+  const parts = quota.windows.map((w) => {
+    const rem = Math.max(0, Math.min(100, 100 - w.usedPercent));
+    const reset = formatResetTime(w.resetsAt);
+    return reset
+      ? `${w.label}: còn ${Math.round(rem)}% (${reset})`
+      : `${w.label}: còn ${Math.round(rem)}%`;
+  });
+  const bottleneck = quota.windows.reduce((min, w) => {
+    const rem = Math.max(0, Math.min(100, 100 - w.usedPercent));
+    return Math.min(min, rem);
+  }, 100);
+  const stale = quota.status === "stale";
+  const updated = quota.fetchedAt
+    ? `cập nhật ${formatShortTime(Math.floor(quota.fetchedAt / 1000))}`
+    : "";
+  const tail = [stale ? "số liệu cũ (>30 phút)" : "", updated]
+    .filter(Boolean)
+    .join(", ");
+  const tooltip = tail ? `${parts.join(" | ")} | ${tail}` : parts.join(" | ");
+  return {
+    remaining: Math.round(bottleneck),
+    low: bottleneck <= 20,
+    stale,
+    tooltip,
+  };
+}
+
 export function App() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
   const [deadlines, setDeadlines] = useState<DeadlinesView>(EMPTY_DEADLINES);
+  const [quotas, setQuotas] = useState<Quota[]>([]);
+  const [refreshingQuotas, setRefreshingQuotas] = useState(false);
   const [view, setView] = useState<"home" | "settings">("home");
   const [showDone, setShowDone] = useState(false);
   const [nowDate, setNowDate] = useState(() => new Date());
@@ -141,11 +199,13 @@ export function App() {
     Promise.all([
       invoke<AppSnapshot>("get_app_state"),
       invoke<DeadlinesView>("get_deadlines"),
+      invoke<Quota[]>("get_quotas"),
     ])
-      .then(([initialState, initialDeadlines]) => {
+      .then(([initialState, initialDeadlines, initialQuotas]) => {
         if (!active) return;
         setSnapshot(initialState);
         setDeadlines(initialDeadlines);
+        setQuotas(initialQuotas);
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
             void invoke("ready_to_show");
@@ -167,6 +227,9 @@ export function App() {
         setDeadlines(ev.payload);
       }
     );
+    const unlistenQuotas = listen<Quota[]>("ciel://quotas-changed", (ev) => {
+      setQuotas(ev.payload);
+    });
     const unlistenSettings = listen("ciel://open-settings", () => {
       setView("settings");
       setHotkeyFeedback(null);
@@ -177,6 +240,7 @@ export function App() {
       active = false;
       void unlistenState.then((fn) => fn());
       void unlistenDeadlines.then((fn) => fn());
+      void unlistenQuotas.then((fn) => fn());
       void unlistenSettings.then((fn) => fn());
     };
   }, []);
@@ -276,6 +340,18 @@ export function App() {
       });
     } catch (err) {
       setCanvasFeedback({ kind: "error", text: String(err) });
+    }
+  }, []);
+
+  const handleRefreshQuotas = useCallback(async () => {
+    setRefreshingQuotas(true);
+    try {
+      const next = await invoke<Quota[]>("refresh_quotas");
+      setQuotas(next);
+    } catch {
+      // Event keeps state authoritative
+    } finally {
+      setRefreshingQuotas(false);
     }
   }, []);
 
@@ -631,18 +707,46 @@ export function App() {
         </div>
 
         <div className="quota">
-          <h2 className="section-title">Quota còn lại</h2>
-          {QUOTA_PROVIDERS.map(({ provider, label }) => (
-            <div className="q" key={provider}>
-              <span>{label}</span>
-              <span className="seg" aria-hidden="true">
-                {Array.from({ length: 16 }, (_, i) => (
-                  <i key={i} />
-                ))}
-              </span>
-              <span className="q-val">chưa có</span>
-            </div>
-          ))}
+          <div className="quota-head">
+            <h2 className="section-title">Quota còn lại</h2>
+            <button
+              type="button"
+              className="mini-icon-btn"
+              aria-label="Cập nhật quota"
+              title="Cập nhật quota"
+              disabled={refreshingQuotas}
+              onClick={() => void handleRefreshQuotas()}
+            >
+              <RefreshCw size={12} strokeWidth={1.85} />
+            </button>
+          </div>
+          {QUOTA_ORDER.map((provider) => {
+            const q = quotas.find((item) => item.provider === provider);
+            const info = summarizeQuota(q);
+            const filled =
+              info.remaining === null
+                ? 0
+                : Math.round((info.remaining / 100) * 16);
+            return (
+              <div
+                className={`q ${info.low ? "low" : ""} ${info.stale ? "is-stale" : ""}`}
+                key={provider}
+                title={info.tooltip}
+              >
+                <span>{QUOTA_LABELS[provider]}</span>
+                <span className="seg" aria-hidden="true">
+                  {Array.from({ length: 16 }, (_, i) => (
+                    <i key={i} className={i < filled ? "on" : ""} />
+                  ))}
+                </span>
+                <span
+                  className={`q-val ${info.remaining !== null ? "is-num" : ""}`}
+                >
+                  {info.remaining !== null ? `${info.remaining}%` : "chưa có"}
+                </span>
+              </div>
+            );
+          })}
         </div>
       </main>
     </>

@@ -37,13 +37,32 @@ export interface DeadlinesView {
   items: DeadlineItem[];
 }
 
-export interface QuotaPlaceholder {
-  provider: "claude" | "codex" | "antigravity";
+export type QuotaProvider = "claude" | "codex" | "antigravity";
+
+export type QuotaStatus =
+  | "ok"
+  | "stale"
+  | "not_installed"
+  | "not_logged_in"
+  | "error";
+
+export interface QuotaWindow {
   label: string;
+  usedPercent: number;
+  resetsAt: number | null;
 }
 
-export const QUOTA_PROVIDERS: QuotaPlaceholder[] = [
-  { provider: "claude", label: "Claude" },
-  { provider: "codex", label: "Codex" },
-  { provider: "antigravity", label: "Antigravity" },
-];
+export interface Quota {
+  provider: QuotaProvider;
+  windows: QuotaWindow[];
+  fetchedAt: number;
+  status: QuotaStatus;
+}
+
+export const QUOTA_LABELS: Record<QuotaProvider, string> = {
+  claude: "Claude",
+  codex: "Codex",
+  antigravity: "Antigravity",
+};
+
+export const QUOTA_ORDER: QuotaProvider[] = ["claude", "codex", "antigravity"];
