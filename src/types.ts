@@ -7,6 +7,8 @@ export interface WindowPos {
   y: number;
 }
 
+export type QuotaTab = "hourly" | "weekly";
+
 export interface AppSnapshot {
   theme: ThemeMode;
   language: Language;
@@ -16,6 +18,35 @@ export interface AppSnapshot {
   hotkeyError: string | null;
   autostart: boolean;
   position: WindowPos | null;
+  widgetSize: WidgetSize;
+  hiddenSections: Section[];
+  quotaTab: QuotaTab;
+}
+
+export type WidgetSize = "large" | "medium" | "small";
+
+export const WIDGET_SIZES: WidgetSize[] = ["large", "medium", "small"];
+
+export type Section = "action" | "agents" | "upcoming" | "projects" | "quota";
+
+export const SECTIONS: Section[] = ["action", "agents", "upcoming", "projects", "quota"];
+
+export type AgentSource = "claude" | "codex" | "antigravity";
+
+export interface AgentEvent {
+  key: string;
+  source: AgentSource;
+  outcome: "done" | "failed" | "waiting";
+  project: string;
+  session: string;
+  at: number;
+  detail: string | null;
+}
+
+export interface AgentsView {
+  events: AgentEvent[];
+  claudeHook: boolean;
+  antigravityHook: boolean;
 }
 
 export type DeadlineKind = "assignment" | "event";
@@ -53,6 +84,7 @@ export type QuotaStatus =
 
 export interface QuotaWindow {
   label: string;
+  durationMins: number | null;
   usedPercent: number;
   resetsAt: number | null;
 }

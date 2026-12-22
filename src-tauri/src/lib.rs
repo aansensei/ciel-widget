@@ -1,3 +1,4 @@
+mod agents;
 mod gcal;
 mod hotkey;
 mod ics;
@@ -11,6 +12,7 @@ mod store;
 mod tray;
 mod window;
 
+use crate::agents::{AgentEvent, AgentSource, CodexCache};
 use crate::gcal::{GcalStore, GcalView, Provider};
 use crate::secrets::FeedSlot;
 
@@ -27,7 +29,9 @@ use crate::quota::{
     fetch_antigravity_quota, fetch_claude_quota, fetch_codex_quota, handle_claude_statusline_cli,
     load_claude_quota, now_millis, Quota, QuotaProvider, QuotaStatus, CLAUDE_STALE_AFTER_MS,
 };
-use crate::store::{load_state, AppSnapshot, ManagedState, ThemeMode, WindowPos, STATE_FILE_NAME};
+use crate::store::{
+    load_state, AppSnapshot, ManagedState, Section, ThemeMode, WidgetSize, WindowPos, STATE_FILE_NAME,
+};
 use chrono::Utc;
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -48,6 +52,9 @@ pub const EVENT_DEADLINES_CHANGED: &str = "ciel://deadlines-changed";
 pub const EVENT_GCAL_CHANGED: &str = "ciel://gcal-changed";
 pub const EVENT_QUOTAS_CHANGED: &str = "ciel://quotas-changed";
 pub const EVENT_PROJECTS_CHANGED: &str = "ciel://projects-changed";
+pub const EVENT_AGENTS_CHANGED: &str = "ciel://agents-changed";
+const AGENT_POLL_SECS: u64 = 5;
+const MAX_DISMISSED_AGENTS: usize = 200;
 const REFRESH_INTERVAL_SECS: u64 = 30 * 60;
 const QUOTA_REFRESH_INTERVAL_SECS: u64 = 10 * 60;
 const CLAUDE_QUOTA_FILE: &str = "claude-quota.json";
@@ -60,6 +67,10 @@ pub fn default_claude_quota_path() -> PathBuf {
     } else {
         std::env::temp_dir().join("ciel").join(CLAUDE_QUOTA_FILE)
     }
+}
+
+pub fn run_agent_hook_mode(tool: &str) -> i32 {
+    agents::run_hook_mode(tool)
 }
 
 pub fn run_claude_statusline_mode() -> i32 {
@@ -391,6 +402,18 @@ fn perform_gcal_refresh(app: &AppHandle, provider: Provider) -> Result<GcalView,
     }
     emit_gcal(app, provider);
     res.map(|_| gs.view())
+}
+
+#[tauri::command]
+fn set_quota_tab(
+    app: AppHandle,
+    state: tauri::State<'_, ManagedState>,
+    tab: store::QuotaTab,
+) -> Result<(), String> {
+    state.data.lock().expect("state mutex poisoned").quota_tab = tab;
+    state.save_now()?;
+    window::emit_state(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -843,6 +866,103 @@ async fn delete_gcal_event(
     .await
 }
 
+#[derive(Default)]
+pub struct AgentStore {
+    codex: Mutex<CodexCache>,
+    last: Mutex<Option<AgentsView>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentsView {
+    events: Vec<AgentEvent>,
+    claude_hook: bool,
+    antigravity_hook: bool,
+}
+
+fn agents_view(app: &AppHandle) -> AgentsView {
+    let store = app.state::<AgentStore>();
+    let dismissed = app
+        .state::<ManagedState>()
+        .data
+        .lock()
+        .expect("state mutex poisoned")
+        .dismissed_agents
+        .clone();
+    let events = agents::collect(
+        &mut store.codex.lock().expect("codex cache poisoned"),
+        &dismissed,
+    );
+    AgentsView {
+        events,
+        claude_hook: agents::hook_installed(AgentSource::Claude),
+        antigravity_hook: agents::hook_installed(AgentSource::Antigravity),
+    }
+}
+
+/// Emits only when something changed since the last look.
+fn publish_agents(app: &AppHandle) -> AgentsView {
+    let view = agents_view(app);
+    let store = app.state::<AgentStore>();
+    let mut last = store.last.lock().expect("agents poisoned");
+    if last.as_ref() != Some(&view) {
+        *last = Some(view.clone());
+        let _ = app.emit(EVENT_AGENTS_CHANGED, view.clone());
+    }
+    view
+}
+
+#[tauri::command]
+fn get_agents(app: AppHandle) -> AgentsView {
+    agents_view(&app)
+}
+
+#[tauri::command]
+fn set_agent_hook(app: AppHandle, source: AgentSource, enabled: bool) -> Result<AgentsView, String> {
+    agents::set_hook(source, enabled)?;
+    Ok(publish_agents(&app))
+}
+
+#[tauri::command]
+fn dismiss_agents(
+    app: AppHandle,
+    state: tauri::State<'_, ManagedState>,
+    keys: Vec<String>,
+) -> Result<AgentsView, String> {
+    {
+        let mut data = state.data.lock().expect("state mutex poisoned");
+        data.dismissed_agents.extend(keys);
+        let extra = data.dismissed_agents.len().saturating_sub(MAX_DISMISSED_AGENTS);
+        data.dismissed_agents.drain(..extra);
+    }
+    state.save_now()?;
+    Ok(publish_agents(&app))
+}
+
+#[tauri::command]
+fn set_widget_size(app: AppHandle, size: WidgetSize) -> Result<(), String> {
+    window::set_widget_size(&app, size)
+}
+
+#[tauri::command]
+fn set_section_visible(
+    app: AppHandle,
+    state: tauri::State<'_, ManagedState>,
+    section: Section,
+    visible: bool,
+) -> Result<(), String> {
+    {
+        let mut data = state.data.lock().expect("state mutex poisoned");
+        data.hidden_sections.retain(|s| *s != section);
+        if !visible {
+            data.hidden_sections.push(section);
+        }
+    }
+    state.save_now()?;
+    window::emit_state(&app);
+    Ok(())
+}
+
 #[tauri::command]
 fn get_next_action(
     state: tauri::State<'_, ManagedState>,
@@ -925,6 +1045,7 @@ pub fn run() {
                 outlook: GcalStore::new(Provider::Outlook),
             });
             app.manage(QuotaStore::new(claude_path));
+            app.manage(AgentStore::default());
 
             if let Some(win) = window::main_window(app.handle()) {
                 let _ = win.set_always_on_top(pinned);
@@ -1005,6 +1126,13 @@ pub fn run() {
                 std::thread::sleep(Duration::from_secs(REFRESH_INTERVAL_SECS));
             });
 
+            // Watch for finished agent runs.
+            let agent_handle = app.handle().clone();
+            std::thread::spawn(move || loop {
+                publish_agents(&agent_handle);
+                std::thread::sleep(Duration::from_secs(AGENT_POLL_SECS));
+            });
+
             // Background Quota refresh on startup and every 10 minutes.
             let quota_handle = app.handle().clone();
             std::thread::spawn(move || loop {
@@ -1029,6 +1157,12 @@ pub fn run() {
             set_canvas_url,
             clear_canvas_url,
             set_link_feed,
+            get_agents,
+            set_agent_hook,
+            dismiss_agents,
+            set_widget_size,
+            set_section_visible,
+            set_quota_tab,
             clear_link_feed,
             refresh_deadlines,
             toggle_deadline_completed,

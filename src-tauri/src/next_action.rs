@@ -285,6 +285,7 @@ mod tests {
                 provider: QuotaProvider::Claude,
                 windows: vec![QuotaWindow {
                     label: "5 giờ".to_string(),
+                    duration_mins: Some(300),
                     used_percent: 5.0,
                     resets_at: None,
                 }],
@@ -295,6 +296,7 @@ mod tests {
                 provider: QuotaProvider::Codex,
                 windows: vec![QuotaWindow {
                     label: "5 giờ".to_string(),
+                    duration_mins: Some(300),
                     used_percent: 60.0,
                     resets_at: None,
                 }],
@@ -306,11 +308,13 @@ mod tests {
                 windows: vec![
                     QuotaWindow {
                         label: "5 giờ".to_string(),
+                        duration_mins: Some(300),
                         used_percent: 15.0,
                         resets_at: None,
                     },
                     QuotaWindow {
                         label: "7 ngày".to_string(),
+                        duration_mins: Some(10080),
                         used_percent: 30.0,
                         resets_at: None,
                     },

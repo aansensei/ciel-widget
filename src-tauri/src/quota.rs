@@ -45,6 +45,8 @@ pub enum QuotaStatus {
 #[serde(rename_all = "camelCase")]
 pub struct QuotaWindow {
     pub label: String,
+    #[serde(default)]
+    pub duration_mins: Option<i64>,
     pub used_percent: f64,
     pub resets_at: Option<i64>,
 }
@@ -80,6 +82,32 @@ pub fn window_label_from_minutes(mins: Option<i64>) -> String {
         return format!("{} giờ", n / 60);
     }
     format!("{n} phút")
+}
+
+fn agy_window_minutes(raw: &str) -> Option<i64> {
+    let lower = raw.trim().to_ascii_lowercase();
+    match lower.as_str() {
+        "5h" => Some(5 * 60),
+        "weekly" | "7d" => Some(7 * 1440),
+        other if other.ends_with('h') => other
+            .trim_end_matches('h')
+            .parse::<i64>()
+            .ok()
+            .filter(|&n| n > 0)
+            .map(|h| h * 60),
+        other if other.ends_with('d') => other
+            .trim_end_matches('d')
+            .parse::<i64>()
+            .ok()
+            .filter(|&n| n > 0)
+            .map(|d| d * 1440),
+        other if other.ends_with('m') => other
+            .trim_end_matches('m')
+            .parse::<i64>()
+            .ok()
+            .filter(|&n| n > 0),
+        _ => None,
+    }
 }
 
 fn agy_window_label(raw: &str) -> String {
@@ -180,6 +208,7 @@ pub fn parse_codex_rate_limits(value: &serde_json::Value, fetched_at: i64) -> Qu
         let resets_at = win.get("resetsAt").and_then(|v| v.as_i64());
         windows.push(QuotaWindow {
             label: window_label_from_minutes(mins),
+            duration_mins: mins.filter(|&n| n > 0),
             used_percent: used.clamp(0.0, 100.0),
             resets_at,
         });
@@ -220,6 +249,7 @@ pub fn parse_antigravity_usage(value: &serde_json::Value, fetched_at: i64) -> Qu
                     .or_else(|| bucket.get("name").and_then(|v| v.as_str()))
                     .unwrap_or("không rõ");
                 let base_label = agy_window_label(raw_window);
+                let duration_mins = agy_window_minutes(raw_window);
                 let label = if multi_group && !group_name.is_empty() {
                     format!("{group_name} ({base_label})")
                 } else {
@@ -232,6 +262,7 @@ pub fn parse_antigravity_usage(value: &serde_json::Value, fetched_at: i64) -> Qu
                 let used_percent = ((1.0 - rem).clamp(0.0, 1.0)) * 100.0;
                 windows.push(QuotaWindow {
                     label,
+                    duration_mins,
                     used_percent,
                     resets_at,
                 });
@@ -255,7 +286,10 @@ pub fn parse_claude_statusline_stdin(raw: &str, fetched_at: i64) -> Option<Quota
     let payload: serde_json::Value = serde_json::from_str(raw).ok()?;
     let rate = payload.get("rate_limits")?;
     let mut windows = Vec::new();
-    for (key, label) in [("five_hour", "5 giờ"), ("seven_day", "7 ngày")] {
+    for (key, label, duration_mins) in [
+        ("five_hour", "5 giờ", 5 * 60),
+        ("seven_day", "7 ngày", 7 * 1440),
+    ] {
         let Some(win) = rate.get(key) else {
             continue;
         };
@@ -265,6 +299,7 @@ pub fn parse_claude_statusline_stdin(raw: &str, fetched_at: i64) -> Option<Quota
         let resets_at = win.get("resets_at").and_then(|v| v.as_i64());
         windows.push(QuotaWindow {
             label: label.to_string(),
+            duration_mins: Some(duration_mins),
             used_percent: used.clamp(0.0, 100.0),
             resets_at,
         });
@@ -329,9 +364,9 @@ fn parse_claude_reset(text: &str, now_secs: i64) -> Option<i64> {
 /// Reads the plan limits out of `claude -p /usage`. None when the CLI is not on a subscription login.
 pub fn parse_claude_usage(text: &str, now_secs: i64, fetched_at: i64) -> Option<Quota> {
     let mut windows = Vec::new();
-    for (prefix, label) in [
-        ("Current session:", "5 giờ"),
-        ("Current week (all models):", "7 ngày"),
+    for (prefix, label, duration_mins) in [
+        ("Current session:", "5 giờ", 5 * 60),
+        ("Current week (all models):", "7 ngày", 7 * 1440),
     ] {
         let Some(rest) = text.lines().find_map(|l| l.trim().strip_prefix(prefix)) else {
             continue;
@@ -344,6 +379,7 @@ pub fn parse_claude_usage(text: &str, now_secs: i64, fetched_at: i64) -> Option<
         };
         windows.push(QuotaWindow {
             label: label.to_string(),
+            duration_mins: Some(duration_mins),
             used_percent: used.clamp(0.0, 100.0),
             resets_at: rest
                 .split_once("resets ")
@@ -720,8 +756,10 @@ mod tests {
         assert_eq!(q.status, QuotaStatus::Ok);
         assert_eq!(q.windows.len(), 2);
         assert_eq!(q.windows[0].label, "5 giờ");
+        assert_eq!(q.windows[0].duration_mins, Some(300));
         assert!((q.windows[0].used_percent - 29.0).abs() < 0.01);
         assert_eq!(q.windows[1].label, "7 ngày");
+        assert_eq!(q.windows[1].duration_mins, Some(10080));
         assert_eq!(q.windows[1].resets_at, Some(1798500000));
     }
 
@@ -735,7 +773,8 @@ mod tests {
                         "name": "Gemini Models",
                         "buckets": [
                             { "window": "5h", "remaining_fraction": 0.84, "reset_time": "2026-12-22T20:00:00Z" },
-                            { "window": "weekly", "remaining_fraction": 0.25, "reset_time": "2026-12-29T00:00:00Z" }
+                            { "window": "weekly", "remaining_fraction": 0.25, "reset_time": "2026-12-29T00:00:00Z" },
+                            { "window": "custom", "remaining_fraction": 0.5, "reset_time": "2026-12-25T00:00:00Z" }
                         ]
                     }]
                 }
@@ -743,12 +782,15 @@ mod tests {
         });
         let q = parse_antigravity_usage(&fixture, 555);
         assert_eq!(q.status, QuotaStatus::Ok);
-        assert_eq!(q.windows.len(), 2);
+        assert_eq!(q.windows.len(), 3);
         assert_eq!(q.windows[0].label, "5 giờ");
+        assert_eq!(q.windows[0].duration_mins, Some(300));
         assert!((q.windows[0].used_percent - 16.0).abs() < 0.01);
         assert!(q.windows[0].resets_at.is_some());
         assert_eq!(q.windows[1].label, "7 ngày");
+        assert_eq!(q.windows[1].duration_mins, Some(10080));
         assert!((q.windows[1].used_percent - 75.0).abs() < 0.01);
+        assert_eq!(q.windows[2].duration_mins, None);
     }
 
     #[test]
@@ -756,11 +798,14 @@ mod tests {
         let raw = r#"{"cost":{"total_cost_usd":0.12},"model":{"id":"claude"}}"#;
         assert!(parse_claude_statusline_stdin(raw, 1000).is_none());
 
-        let valid = r#"{"rate_limits":{"five_hour":{"used_percentage":88,"resets_at":1797960000}}}"#;
+        let valid = r#"{"rate_limits":{"five_hour":{"used_percentage":88,"resets_at":1797960000},"seven_day":{"used_percentage":35,"resets_at":1798500000}}}"#;
         let q = parse_claude_statusline_stdin(valid, 1000).expect("should parse");
-        assert_eq!(q.windows.len(), 1);
+        assert_eq!(q.windows.len(), 2);
         assert_eq!(q.windows[0].label, "5 giờ");
+        assert_eq!(q.windows[0].duration_mins, Some(300));
         assert!((q.windows[0].used_percent - 88.0).abs() < 0.01);
+        assert_eq!(q.windows[1].label, "7 ngày");
+        assert_eq!(q.windows[1].duration_mins, Some(10080));
     }
 
     #[test]
@@ -780,8 +825,10 @@ mod tests {
         let q = parse_claude_usage(text, now, 1).expect("plan limits");
         assert_eq!(q.windows.len(), 2);
         assert_eq!(q.windows[0].label, "5 giờ");
+        assert_eq!(q.windows[0].duration_mins, Some(300));
         assert_eq!(q.windows[0].used_percent, 25.0);
         assert_eq!(q.windows[0].resets_at, parse_iso_utc_secs("2026-12-22T22:00:00Z"));
+        assert_eq!(q.windows[1].duration_mins, Some(10080));
         assert_eq!(q.windows[1].used_percent, 40.0);
         assert_eq!(q.windows[1].resets_at, parse_iso_utc_secs("2026-12-27T23:30:00Z"));
     }

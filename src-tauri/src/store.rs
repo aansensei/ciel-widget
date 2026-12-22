@@ -27,6 +27,34 @@ pub struct WindowPos {
     pub y: i32,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WidgetSize {
+    #[default]
+    Large,
+    Medium,
+    Small,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum QuotaTab {
+    #[default]
+    Hourly,
+    Weekly,
+}
+
+/// Parts of the home screen the user can switch off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Section {
+    Action,
+    Agents,
+    Upcoming,
+    Projects,
+    Quota,
+}
+
 use crate::lang::Language;
 use crate::projects::ProjectEntry;
 
@@ -42,6 +70,10 @@ pub struct AppState {
     pub position: Option<WindowPos>,
     pub completed_uids: Vec<String>,
     pub projects: Vec<ProjectEntry>,
+    pub widget_size: WidgetSize,
+    pub hidden_sections: Vec<Section>,
+    pub dismissed_agents: Vec<String>,
+    pub quota_tab: QuotaTab,
 }
 
 impl Default for AppState {
@@ -56,6 +88,10 @@ impl Default for AppState {
             position: None,
             completed_uids: Vec::new(),
             projects: Vec::new(),
+            widget_size: WidgetSize::Large,
+            hidden_sections: Vec::new(),
+            dismissed_agents: Vec::new(),
+            quota_tab: QuotaTab::Hourly,
         }
     }
 }
@@ -71,6 +107,9 @@ pub struct AppSnapshot {
     pub hotkey_error: Option<String>,
     pub autostart: bool,
     pub position: Option<WindowPos>,
+    pub widget_size: WidgetSize,
+    pub hidden_sections: Vec<Section>,
+    pub quota_tab: QuotaTab,
 }
 
 pub struct ManagedState {
@@ -106,6 +145,9 @@ impl ManagedState {
             hotkey_error,
             autostart,
             position: state.position,
+            widget_size: state.widget_size,
+            hidden_sections: state.hidden_sections,
+            quota_tab: state.quota_tab,
         }
     }
 
@@ -204,6 +246,7 @@ mod tests {
             position: Some(WindowPos { x: 120, y: 240 }),
             completed_uids: vec!["event-assignment-1".to_string()],
             projects: Vec::new(),
+            ..AppState::default()
         };
 
         save_state_atomic(&path, &expected).expect("save should succeed");

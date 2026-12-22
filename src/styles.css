@@ -190,6 +190,16 @@ input:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+.widget[data-size="medium"] {
+  width: 330px;
+  height: 500px;
+}
+
+.widget[data-size="small"] {
+  width: 300px;
+  height: 400px;
+}
+
 /* Sky header */
 .hero {
   position: relative;
@@ -592,44 +602,87 @@ section {
   min-width: 0;
   max-width: 100%;
   border-top: 1px solid var(--line);
-  padding: 10px 16px 14px;
+  padding: 9px 16px 11px;
 }
 
-.quota .section-title {
-  padding: 0 0 6px;
+.quota-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
 }
 
-.q {
-  display: grid;
-  grid-template-columns: 70px 1fr auto;
+.quota-title-row {
+  display: flex;
   align-items: center;
   gap: 8px;
-  height: 24px;
+  min-width: 0;
+}
+
+.quota-head .section-title {
+  padding: 0;
+  white-space: nowrap;
+}
+
+.quota-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--date);
+}
+
+.quota-tab {
+  border: 0;
+  border-radius: 5px;
+  padding: 2px 7px;
+  background: transparent;
+  color: var(--soft);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 15px;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.quota-tab:hover:not(.is-active) {
+  color: var(--text);
+}
+
+.quota-tab.is-active {
+  background: var(--cta);
+  color: var(--cta-ink);
+}
+
+.q-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px 0;
+  min-width: 0;
+}
+
+.q-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 19px;
+  min-width: 0;
   font-size: 12px;
 }
 
 .q-name {
+  flex: none;
+  width: 68px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.q-right {
-  display: flex;
-  align-items: baseline;
-  justify-content: flex-end;
-  gap: 5px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.q-meta {
-  font-size: 10.5px;
-  color: var(--soft);
-  font-weight: 500;
-}
-
 .q-stale {
+  flex: none;
   font-size: 9.5px;
   font-weight: 700;
   color: var(--soft);
@@ -642,10 +695,12 @@ section {
 }
 
 .seg {
+  flex: 1;
+  min-width: 56px;
   display: grid;
   grid-template-columns: repeat(16, 1fr);
   gap: 2px;
-  height: 9px;
+  height: 8px;
 }
 
 .seg i {
@@ -658,45 +713,65 @@ section {
 }
 
 .q-val {
-  font-size: 12px;
+  flex: none;
+  font-size: 11px;
   font-weight: 600;
   text-align: right;
   color: var(--soft);
   font-variant-numeric: tabular-nums;
-  min-width: 32px;
+  min-width: 44px;
+  white-space: nowrap;
 }
 
 .q-val.is-num {
   font-family: var(--font-num);
-  font-size: 14.5px;
+  font-size: 16px;
+  line-height: 1;
   color: var(--text);
 }
 
-.q.low .q-val.is-num {
+.q-sub {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 13px;
+  font-size: 10.5px;
+  line-height: 1.25;
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.q-reset-clock {
+  font-weight: 600;
+}
+
+.q-reset-cd {
+  opacity: 0.88;
+}
+
+.q-empty-msg {
+  font-style: italic;
+  opacity: 0.85;
+}
+
+.q-card.low .q-val.is-num {
   color: var(--urgent);
 }
 
-.q.low .seg i.on {
+.q-card.low .seg i.on {
   background: var(--urgent);
 }
 
-.q.is-stale .seg i.on {
+.q-card.is-stale .seg i.on {
   opacity: 0.55;
 }
 
-.q.is-stale .q-val.is-num {
+.q-card.is-stale .q-val.is-num {
   color: var(--soft);
-}
-
-.quota-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-bottom: 6px;
-}
-
-.quota-head .section-title {
-  padding: 0;
 }
 
 .mini-icon-btn {
@@ -1374,4 +1449,86 @@ section {
   margin: 0 0 4px;
   font-size: 12px;
   line-height: 1.4;
+}
+
+.widget[data-size="medium"] .hero {
+  height: 172px;
+}
+
+.widget[data-size="medium"] .count strong.is-big {
+  font-size: 60px;
+}
+
+.widget[data-size="small"] .hero {
+  height: 142px;
+}
+
+.widget[data-size="small"] .now {
+  padding-top: 6px;
+}
+
+.widget[data-size="small"] .count strong {
+  font-size: 24px;
+}
+
+.widget[data-size="small"] .count strong.is-big {
+  font-size: 40px;
+}
+
+.widget[data-size="small"] .now h1 {
+  font-size: 15px;
+  margin-top: 2px;
+}
+
+.widget[data-size="small"] .bar time,
+.widget[data-size="small"] .q-reset-cd {
+  display: none;
+}
+
+.widget[data-size="small"] .quota {
+  padding: 6px 12px 8px;
+}
+
+.widget[data-size="small"] .q-name {
+  width: 60px;
+}
+
+.widget[data-size="small"] .quota-tab {
+  padding: 1px 6px;
+  font-size: 10.5px;
+}
+
+.widget[data-size="small"] .go {
+  height: 34px;
+}
+
+.widget[data-size="small"] .alt {
+  width: 34px;
+  height: 34px;
+}
+
+/* Without the next action the header is only the title bar. */
+.widget.no-action .hero {
+  height: 48px;
+}
+
+.widget.no-action .hero-scene {
+  display: none;
+}
+
+.widget.no-action .list {
+  flex: 1;
+}
+
+.segmented.is-three {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
+.agent-row.run-done .date {
+  color: var(--fill);
+}
+
+.agent-row.run-failed .date,
+.agent-row.run-waiting .date {
+  color: var(--urgent);
 }
