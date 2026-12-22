@@ -84,3 +84,28 @@ export interface ProjectView {
   lastModifiedAt: number | null;
   git: GitInfo | null;
 }
+
+export interface NextAction {
+  kind: "deadline" | "project";
+  id: string;
+  title: string;
+  subtitle: string | null;
+  reason: string;
+  urgent: boolean;
+  dueAt: number | null;
+  folder: string | null;
+  url: string | null;
+}
+
+export interface ToolSuggestion {
+  provider: string;
+  label: string;
+  remainingPercent: number;
+}
+
+export interface NextActionResponse {
+  action: NextAction | null;
+  totalCandidates: number;
+  index: number;
+  suggestedTool: ToolSuggestion | null;
+}

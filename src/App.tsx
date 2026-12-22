@@ -29,8 +29,8 @@ import {
   QUOTA_LABELS,
   QUOTA_ORDER,
   type AppSnapshot,
-  type DeadlineItem,
   type DeadlinesView,
+  type NextActionResponse,
   type ProjectView,
   type Quota,
   type ThemeMode,
@@ -106,14 +106,6 @@ function formatRelative(dueAt: number, nowSecs: number): {
   }
   const days = Math.round(diff / (24 * 3600));
   return { big: String(days), unit: "ngày nữa", short: `${days} ngày`, urgent: false };
-}
-
-function formatDueClock(item: DeadlineItem): string {
-  if (item.allDay) return "cả ngày";
-  const d = new Date(item.dueAt * 1000);
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  return `nộp trước ${hh}:${mm}`;
 }
 
 function formatShortTime(ts: number | null): string {
@@ -202,11 +194,20 @@ function projectSubtitle(p: ProjectView): string {
   return p.folder ?? "Chưa gắn thư mục";
 }
 
+const EMPTY_NEXT: NextActionResponse = {
+  action: null,
+  totalCandidates: 0,
+  index: 0,
+  suggestedTool: null,
+};
+
 export function App() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
   const [deadlines, setDeadlines] = useState<DeadlinesView>(EMPTY_DEADLINES);
   const [quotas, setQuotas] = useState<Quota[]>([]);
   const [projects, setProjects] = useState<ProjectView[]>([]);
+  const [nextState, setNextState] = useState<NextActionResponse>(EMPTY_NEXT);
+  const [skipIndex, setSkipIndex] = useState(0);
   const [expandedProjId, setExpandedProjId] = useState<string | null>(null);
   const [projectError, setProjectError] = useState<string | null>(null);
   const [refreshingQuotas, setRefreshingQuotas] = useState(false);
@@ -294,17 +295,26 @@ export function App() {
   const nowSecs = Math.floor(nowDate.getTime() / 1000);
   const clock = useMemo(() => formatClock(nowDate), [nowDate]);
 
-  const { heroItem, upcomingItems, doneItems } = useMemo(() => {
+  useEffect(() => {
+    if (!snapshot) return;
+    invoke<NextActionResponse>("get_next_action", { skipIndex })
+      .then((res) => setNextState(res))
+      .catch(() => {});
+  }, [snapshot, deadlines, quotas, projects, skipIndex]);
+
+  const heroAction = nextState.action;
+
+  const { upcomingItems, doneItems } = useMemo(() => {
     const pending = deadlines.items.filter(
       (i) => !i.completed && i.dueAt >= nowSecs - 7 * 86400
     );
     const done = deadlines.items.filter((i) => i.completed);
-    // Prioritize assignments when building hero spotlight, fallback to next event.
-    const hero =
-      pending.find((i) => i.kind === "assignment") ?? pending[0] ?? null;
-    const rest = hero ? pending.filter((i) => i.uid !== hero.uid) : pending;
-    return { heroItem: hero, upcomingItems: rest, doneItems: done };
-  }, [deadlines.items, nowSecs]);
+    const rest =
+      heroAction?.kind === "deadline"
+        ? pending.filter((i) => i.uid !== heroAction.id)
+        : pending;
+    return { upcomingItems: rest, doneItems: done };
+  }, [deadlines.items, nowSecs, heroAction]);
 
   const handleTogglePin = useCallback(async () => {
     try {
@@ -436,18 +446,38 @@ export function App() {
   }, []);
 
   const handlePrimaryAction = useCallback(async () => {
-    if (heroItem?.url) {
+    if (heroAction?.kind === "deadline" && heroAction.url) {
       try {
-        await invoke("open_https_url", { url: heroItem.url });
+        await invoke("open_https_url", { url: heroAction.url });
         return;
       } catch {
-        // Fallback to settings if blocked
+        // Fallback below
+      }
+    }
+    if (heroAction?.kind === "project") {
+      if (heroAction.folder) {
+        await handleOpenProject(heroAction.id, "editor").catch(() =>
+          handleOpenProject(heroAction.id, "folder")
+        );
+        return;
+      }
+      if (heroAction.url) {
+        try {
+          await invoke("open_https_url", { url: heroAction.url });
+          return;
+        } catch {
+          // Fallback below
+        }
       }
     }
     setHotkeyFeedback(null);
     setCanvasFeedback(null);
     setView("settings");
-  }, [heroItem]);
+  }, [heroAction, handleOpenProject]);
+
+  const handleNextCandidate = useCallback(() => {
+    setSkipIndex((idx) => idx + 1);
+  }, []);
 
   const handleHide = useCallback(async () => {
     await invoke("hide_window");
@@ -479,7 +509,16 @@ export function App() {
 
   if (!snapshot) return null;
 
-  const heroRel = heroItem ? formatRelative(heroItem.dueAt, nowSecs) : null;
+  const heroRel =
+    heroAction && heroAction.dueAt !== null
+      ? formatRelative(heroAction.dueAt, nowSecs)
+      : null;
+  const heroSubtitleParts = [
+    heroAction?.subtitle ?? heroAction?.reason ?? "",
+    nextState.suggestedTool
+      ? `nên dùng ${nextState.suggestedTool.label}`
+      : "",
+  ].filter(Boolean);
 
   if (snapshot.collapsed) {
     return (
@@ -489,11 +528,13 @@ export function App() {
           <div className="pill" data-tauri-drag-region>
             <CielLogo size={24} />
             <div className="pill-text" data-tauri-drag-region>
-              <span>{heroItem ? heroItem.title : "Ciel"}</span>
+              <span>{heroAction ? heroAction.title : "Ciel"}</span>
               {heroRel ? (
                 <strong className={heroRel.urgent ? "is-urgent" : ""}>
                   {heroRel.short}
                 </strong>
+              ) : heroAction ? (
+                <small>đang dở</small>
               ) : (
                 <small>Chưa có hạn</small>
               )}
@@ -586,17 +627,21 @@ export function App() {
           </div>
 
           <div className="now">
-            {heroItem && heroRel ? (
+            {heroAction ? (
               <>
-                <div className={`count ${heroRel.urgent ? "is-urgent" : ""}`}>
-                  <strong className="is-big">{heroRel.big}</strong>
-                  <span>{heroRel.unit}</span>
-                </div>
-                <h1 title={heroItem.title}>{heroItem.title}</h1>
-                <p className="sub">
-                  {heroItem.course
-                    ? `${heroItem.course}, ${formatDueClock(heroItem)}`
-                    : formatDueClock(heroItem)}
+                {heroRel ? (
+                  <div className={`count ${heroRel.urgent ? "is-urgent" : ""}`}>
+                    <strong className="is-big">{heroRel.big}</strong>
+                    <span>{heroRel.unit}</span>
+                  </div>
+                ) : (
+                  <div className="count">
+                    <strong>Đang dở</strong>
+                  </div>
+                )}
+                <h1 title={heroAction.title}>{heroAction.title}</h1>
+                <p className="sub" title={heroSubtitleParts.join(" | ")}>
+                  {heroSubtitleParts.join(", ")}
                 </p>
               </>
             ) : (
@@ -621,15 +666,18 @@ export function App() {
 
         <div className="acts">
           <button type="button" className="go" onClick={() => void handlePrimaryAction()}>
-            {heroItem?.url ? "Mở đồ làm" : "Cài đặt"}
+            {heroAction && (heroAction.url || heroAction.folder)
+              ? "Mở đồ làm"
+              : "Cài đặt"}
             <kbd>Enter</kbd>
           </button>
           <button
             type="button"
             className="alt"
-            aria-label="Đổi việc khác"
-            title="Có ở pha 5"
-            disabled
+            aria-label="Cái khác"
+            title="Cái khác"
+            disabled={nextState.totalCandidates <= 1}
+            onClick={handleNextCandidate}
           >
             <Shuffle size={15} strokeWidth={1.75} />
           </button>

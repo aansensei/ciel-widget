@@ -42,6 +42,7 @@ pub struct ProjectView {
     pub git: Option<GitInfo>,
 }
 
+#[cfg(test)]
 pub fn is_safe_https_url(raw: &str) -> bool {
     crate::secrets::is_valid_https_url(raw)
 }

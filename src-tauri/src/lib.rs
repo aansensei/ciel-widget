@@ -1,5 +1,6 @@
 mod hotkey;
 mod ics;
+mod next_action;
 mod projects;
 mod quota;
 mod secrets;
@@ -11,6 +12,7 @@ use crate::ics::{
     apply_completed_flags, fetch_ics_text, load_cache, parse_ics_feed, save_cache_atomic,
     DeadlinesCache, DeadlinesView, DEADLINES_CACHE_FILE,
 };
+use crate::next_action::{compute_next_action, NextActionResponse};
 use crate::projects::{
     build_project_from_folder, enrich_project, open_editor, open_folder, open_terminal,
     ProjectEntry, ProjectView,
@@ -486,6 +488,20 @@ fn open_project_target(
 }
 
 #[tauri::command]
+fn get_next_action(
+    state: tauri::State<'_, ManagedState>,
+    dl: tauri::State<'_, DeadlinesStore>,
+    qs: tauri::State<'_, QuotaStore>,
+    skip_index: usize,
+) -> NextActionResponse {
+    let deadlines_view = dl.view(&state);
+    let projects = projects_snapshot(&state);
+    let quotas = qs.snapshot();
+    let now_secs = Utc::now().timestamp();
+    compute_next_action(&deadlines_view.items, &projects, &quotas, now_secs, skip_index)
+}
+
+#[tauri::command]
 fn open_https_url(url: String) -> Result<(), String> {
     let trimmed = url.trim();
     if !secrets::is_valid_https_url(trimmed) {
@@ -647,6 +663,7 @@ pub fn run() {
             remove_project,
             update_project_next_step,
             open_project_target,
+            get_next_action,
             open_https_url,
         ])
         .build(tauri::generate_context!())
