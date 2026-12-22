@@ -1,0 +1,62 @@
+import { invoke } from "@tauri-apps/api/core";
+import { SECTIONS, WIDGET_SIZES, type AppSnapshot, type Section, type WidgetSize } from "../types";
+import type { Strings } from "../i18n";
+
+export function WidgetLayoutForm({ snapshot, t }: { snapshot: AppSnapshot; t: Strings }) {
+  const sizeNames: Record<WidgetSize, string> = {
+    large: t.sizeLarge,
+    medium: t.sizeMedium,
+    small: t.sizeSmall,
+  };
+  const sectionNames: Record<Section, string> = {
+    action: t.secAction,
+    agents: t.justFinished,
+    upcoming: t.next,
+    projects: t.inProgress,
+    quota: t.quotaLeft,
+  };
+
+  return (
+    <>
+      <div className="field">
+        <span className="field-label">{t.sizeLabel}</span>
+        <div className="segmented is-three" role="radiogroup" aria-label={t.sizeLabel}>
+          {WIDGET_SIZES.map((size) => (
+            <button
+              key={size}
+              type="button"
+              role="radio"
+              aria-checked={snapshot.widgetSize === size}
+              className={`seg-btn ${snapshot.widgetSize === size ? "is-selected" : ""}`}
+              onClick={() => void invoke("set_widget_size", { size })}
+            >
+              {sizeNames[size]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="field">
+        <span className="field-label">{t.showLabel}</span>
+        {SECTIONS.map((section) => {
+          const visible = !snapshot.hiddenSections.includes(section);
+          return (
+            <div className="toggle-row" key={section}>
+              <div className="t">
+                <p>{sectionNames[section]}</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={visible}
+                aria-label={sectionNames[section]}
+                className={`switch ${visible ? "is-on" : ""}`}
+                onClick={() => void invoke("set_section_visible", { section, visible: !visible })}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}

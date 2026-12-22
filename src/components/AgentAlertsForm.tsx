@@ -1,0 +1,51 @@
+import { useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import type { AgentSource, AgentsView } from "../types";
+import type { Strings } from "../i18n";
+
+export function AgentAlertsForm({ agents, t }: { agents: AgentsView; t: Strings }) {
+  const [error, setError] = useState<string | null>(null);
+
+  async function toggle(source: AgentSource, enabled: boolean) {
+    setError(null);
+    try {
+      await invoke("set_agent_hook", { source, enabled });
+    } catch (err) {
+      setError(String(err));
+    }
+  }
+
+  const rows: { source: AgentSource; name: string; on: boolean }[] = [
+    { source: "claude", name: "Claude Code", on: agents.claudeHook },
+    { source: "antigravity", name: "Antigravity", on: agents.antigravityHook },
+  ];
+
+  return (
+    <div className="field">
+      <span className="field-label">{t.notifyTitle}</span>
+      {rows.map((row) => (
+        <div className="toggle-row" key={row.source}>
+          <div className="t">
+            <p>{row.name}</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={row.on}
+            aria-label={row.name}
+            className={`switch ${row.on ? "is-on" : ""}`}
+            onClick={() => void toggle(row.source, !row.on)}
+          />
+        </div>
+      ))}
+      <div className="toggle-row">
+        <div className="t">
+          <p>Codex</p>
+          <small>{t.notifyCodexHint}</small>
+        </div>
+      </div>
+      {error && <p className="field-msg is-error">{error}</p>}
+      <p className="field-msg">{t.notifyHint}</p>
+    </div>
+  );
+}

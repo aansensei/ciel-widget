@@ -1,6 +1,8 @@
 import { FormEvent, useEffect, useState } from "react";
 import { ArrowLeft, EyeOff, Moon, RefreshCw, Sun, Trash2 } from "lucide-react";
-import type { AppSnapshot, DeadlinesView, GcalView, ThemeMode } from "../types";
+import type { AgentsView, AppSnapshot, DeadlinesView, GcalView, ThemeMode } from "../types";
+import { AgentAlertsForm } from "./AgentAlertsForm";
+import { WidgetLayoutForm } from "./WidgetLayoutForm";
 import { STRINGS, type Language, type Strings } from "../i18n";
 import { ConnectGuide } from "./ConnectGuide";
 import { CalendarAccountForm } from "./CalendarAccountForm";
@@ -8,6 +10,7 @@ import { LinkFeedForm } from "./LinkFeedForm";
 
 interface SettingsViewProps {
   snapshot: AppSnapshot;
+  agents: AgentsView;
   deadlines: DeadlinesView;
   gcal: GcalView;
   outlook: GcalView;
@@ -37,6 +40,7 @@ function formatFetchedAt(ts: number | null, t: Strings): string {
 
 export function SettingsView({
   snapshot,
+  agents,
   deadlines,
   gcal,
   outlook,
@@ -96,7 +100,7 @@ export function SettingsView({
   }
 
   return (
-    <main className="widget" data-theme={snapshot.theme}>
+    <main className="widget" data-theme={snapshot.theme} data-size={snapshot.widgetSize}>
       <header className="settings-head" data-tauri-drag-region>
         <button
           type="button"
@@ -110,6 +114,9 @@ export function SettingsView({
       </header>
 
       <div className="settings-body">
+        <AgentAlertsForm agents={agents} t={t} />
+        <WidgetLayoutForm snapshot={snapshot} t={t} />
+
         <form className="field" onSubmit={handleCanvasSubmit}>
           <label className="field-label" htmlFor="canvas-input">
             {t.feedLabel}

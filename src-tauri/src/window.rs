@@ -1,11 +1,9 @@
-use crate::store::{ManagedState, WindowPos};
+use crate::store::{ManagedState, WidgetSize, WindowPos};
 use tauri::{
     AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Size, WebviewWindow,
 };
 
 pub const MAIN_WINDOW_LABEL: &str = "main";
-pub const FULL_WIDTH: f64 = 360.0;
-pub const FULL_HEIGHT: f64 = 620.0;
 pub const PILL_WIDTH: f64 = 256.0;
 pub const PILL_HEIGHT: f64 = 56.0;
 
@@ -16,16 +14,51 @@ pub fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(MAIN_WINDOW_LABEL)
 }
 
-pub fn logical_size_for(collapsed: bool) -> LogicalSize<f64> {
+pub fn logical_size_for(collapsed: bool, size: WidgetSize) -> LogicalSize<f64> {
     if collapsed {
-        LogicalSize::new(PILL_WIDTH, PILL_HEIGHT)
-    } else {
-        LogicalSize::new(FULL_WIDTH, FULL_HEIGHT)
+        return LogicalSize::new(PILL_WIDTH, PILL_HEIGHT);
+    }
+    match size {
+        WidgetSize::Large => LogicalSize::new(360.0, 620.0),
+        WidgetSize::Medium => LogicalSize::new(330.0, 500.0),
+        WidgetSize::Small => LogicalSize::new(300.0, 400.0),
     }
 }
 
+fn current_size(window: &WebviewWindow) -> WidgetSize {
+    window
+        .try_state::<ManagedState>()
+        .map(|state| state.data.lock().expect("state mutex poisoned").widget_size)
+        .unwrap_or_default()
+}
+
+/// Resizes to the chosen preset and keeps the window on screen.
+pub fn set_widget_size(app: &AppHandle, size: WidgetSize) -> Result<(), String> {
+    let state = app.state::<ManagedState>();
+    let collapsed = {
+        let mut data = state.data.lock().expect("state mutex poisoned");
+        data.widget_size = size;
+        data.collapsed
+    };
+    if let Some(window) = main_window(app) {
+        window
+            .set_size(Size::Logical(logical_size_for(collapsed, size)))
+            .map_err(|e| format!("{}: {e}", crate::lang::tr("Không đổi được kích thước cửa sổ", "Could not resize the window")))?;
+        if let Ok(pos) = window.outer_position() {
+            let wp = WindowPos { x: pos.x, y: pos.y };
+            if is_reasonable_position(wp) {
+                let clamped = clamp_to_visible_monitor(&window, wp, collapsed);
+                let _ = window.set_position(PhysicalPosition::new(clamped.x, clamped.y));
+            }
+        }
+    }
+    state.save_now()?;
+    emit_state(app);
+    Ok(())
+}
+
 pub fn apply_window_geometry(window: &WebviewWindow, collapsed: bool, saved_pos: Option<WindowPos>) {
-    let size = logical_size_for(collapsed);
+    let size = logical_size_for(collapsed, current_size(window));
     let _ = window.set_size(Size::Logical(size));
 
     if let Some(pos) = saved_pos {
@@ -110,7 +143,7 @@ pub fn set_collapsed(app: &AppHandle, collapsed: bool) -> Result<bool, String> {
             .ok()
             .map(|p| WindowPos { x: p.x, y: p.y })
             .filter(|p| is_reasonable_position(*p));
-        let size = logical_size_for(collapsed);
+        let size = logical_size_for(collapsed, current_size(&window));
         window
             .set_size(Size::Logical(size))
             .map_err(|e| format!("{}: {e}", crate::lang::tr("Không đổi được kích thước cửa sổ", "Could not resize the window")))?;
@@ -161,7 +194,7 @@ fn position_default_top_right(window: &WebviewWindow, collapsed: bool) {
     };
     let work = monitor.work_area();
     let scale = monitor.scale_factor();
-    let size = logical_size_for(collapsed);
+    let size = logical_size_for(collapsed, current_size(window));
     let win_w = (size.width * scale).round() as i32;
     let margin = (20.0 * scale).round() as i32;
     let x = work.position.x + work.size.width as i32 - win_w - margin;
@@ -175,7 +208,7 @@ fn clamp_to_visible_monitor(window: &WebviewWindow, pos: WindowPos, collapsed: b
         return pos;
     }
 
-    let size = logical_size_for(collapsed);
+    let size = logical_size_for(collapsed, current_size(window));
     let anchor = monitors
         .iter()
         .find(|m| {
@@ -220,10 +253,12 @@ mod tests {
 
     #[test]
     fn logical_sizes_match_approved_design() {
-        let full = logical_size_for(false);
+        let full = logical_size_for(false, WidgetSize::Large);
         assert_eq!(full.width, 360.0);
         assert_eq!(full.height, 620.0);
-        let pill = logical_size_for(true);
+        let small = logical_size_for(false, WidgetSize::Small);
+        assert!(small.width < full.width && small.height < full.height);
+        let pill = logical_size_for(true, WidgetSize::Small);
         assert!(pill.width < full.width);
         assert!(pill.height < 64.0);
     }
