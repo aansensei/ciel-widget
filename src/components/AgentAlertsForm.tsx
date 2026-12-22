@@ -44,6 +44,24 @@ export function AgentAlertsForm({ agents, t }: { agents: AgentsView; t: Strings 
           <small>{t.notifyCodexHint}</small>
         </div>
       </div>
+      <div className="toggle-row">
+        <div className="t">
+          <p>{t.autoProjects}</p>
+          <small>{t.autoProjectsHint}</small>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={agents.autoProjects}
+          aria-label={t.autoProjects}
+          className={`switch ${agents.autoProjects ? "is-on" : ""}`}
+          onClick={() =>
+            void invoke("set_auto_projects", { enabled: !agents.autoProjects }).catch(
+              (err) => setError(String(err)),
+            )
+          }
+        />
+      </div>
       {error && <p className="field-msg is-error">{error}</p>}
       <p className="field-msg">{t.notifyHint}</p>
     </div>

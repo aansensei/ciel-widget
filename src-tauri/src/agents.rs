@@ -2,7 +2,8 @@
 //!
 //! Claude Code and Antigravity call `ciel.exe --agent-done <tool>` from their Stop hooks.
 //! Codex already uses its own notify setting, so its session files are read instead.
-//! Only the folder name, the outcome and the time are kept, never conversation text.
+//! Kept on this PC only: the folder, the outcome, the time and one short line of the
+//! closing message, which fills the work in progress list.
 
 use chrono::DateTime;
 use serde::{Deserialize, Serialize};
@@ -16,6 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const HOOK_FLAG: &str = "--agent-done";
 const KEEP_SECS: i64 = 48 * 3600;
 const MAX_SHOWN: usize = 8;
+const MAX_NOTE_CHARS: usize = 120;
 const MAX_STDIN_BYTES: u64 = 16 * 1024 * 1024;
 const CODEX_TAIL_BYTES: u64 = 1024 * 1024;
 const CLAUDE_EVENTS: [&str; 3] = ["Stop", "StopFailure", "Notification"];
@@ -59,6 +61,11 @@ pub struct AgentEvent {
     pub at: i64,
     /// Error type such as "rate_limit".
     pub detail: Option<String>,
+    #[serde(default)]
+    pub cwd: String,
+    /// First meaningful line of the closing message.
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 impl AgentEvent {
@@ -78,6 +85,8 @@ impl AgentEvent {
             session: session.to_string(),
             at,
             detail,
+            cwd: cwd.to_string(),
+            note: None,
         }
     }
 }
@@ -104,6 +113,43 @@ fn now_secs() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
+}
+
+/// One plain line out of a markdown message, or None when nothing is safe to show.
+pub fn note_line(message: &str) -> Option<String> {
+    const SECRET_MARKS: [&str; 7] = ["sk-", "ghp_", "gho_", "AIza", "GOCSPX-", "Bearer ", ".ics"];
+    let mut fenced = false;
+    for raw in message.lines() {
+        let line = raw.trim();
+        if line.starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced || line.starts_with('|') || SECRET_MARKS.iter().any(|m| line.contains(m)) {
+            continue;
+        }
+        let mut plain = String::new();
+        let mut rest = line.trim_start_matches(['#', '>', '-', '*', ' ']);
+        // [label](target) keeps the label only.
+        while let Some(open) = rest.find("](") {
+            plain.push_str(&rest[..open]);
+            let after = &rest[open + 2..];
+            rest = after.find(')').map_or("", |end| &after[end + 1..]);
+        }
+        plain.push_str(rest);
+        let plain: String = plain.chars().filter(|c| !"*`[]".contains(*c)).collect();
+        let plain = plain.trim();
+        if plain.chars().filter(|c| c.is_alphabetic()).count() < 3 {
+            continue;
+        }
+        return Some(if plain.chars().count() > MAX_NOTE_CHARS {
+            let cut: String = plain.chars().take(MAX_NOTE_CHARS).collect();
+            format!("{}…", cut.trim_end())
+        } else {
+            plain.to_string()
+        });
+    }
+    None
 }
 
 /// What a hook payload means, or None when it is not worth showing.
@@ -147,7 +193,9 @@ pub fn event_from_hook(source: AgentSource, payload: &Value, at: i64) -> Option<
         .as_str()
         .or_else(|| payload["workspacePaths"][0].as_str())
         .unwrap_or("");
-    Some(AgentEvent::new(source, outcome, cwd, session, at, detail))
+    let mut event = AgentEvent::new(source, outcome, cwd, session, at, detail);
+    event.note = note_line(text("last_assistant_message"));
+    Some(event)
 }
 
 /// One file per tool and session, so parallel runs never write over each other.
@@ -213,8 +261,9 @@ pub fn load_hook_events(dir: &Path, now: i64) -> Vec<AgentEvent> {
     events
 }
 
-/// Time of the last finished turn, or None while a turn is still running or was interrupted.
-pub fn parse_codex_tail(tail: &str) -> Option<i64> {
+/// Time and closing line of the last finished turn, or None while a turn is still running
+/// or was interrupted.
+pub fn parse_codex_tail(tail: &str) -> Option<(i64, Option<String>)> {
     for line in tail.lines().rev() {
         if !line.contains("task_") && !line.contains("turn_aborted") {
             continue;
@@ -228,7 +277,9 @@ pub fn parse_codex_tail(tail: &str) -> Option<i64> {
         match value["payload"]["type"].as_str() {
             Some("task_complete") => {
                 let stamp = value["timestamp"].as_str()?;
-                return DateTime::parse_from_rfc3339(stamp).ok().map(|t| t.timestamp());
+                let at = DateTime::parse_from_rfc3339(stamp).ok()?.timestamp();
+                let message = value["payload"]["last_agent_message"].as_str();
+                return Some((at, message.and_then(note_line)));
             }
             Some("task_started" | "turn_aborted") => return None,
             _ => {}
@@ -255,15 +306,17 @@ fn read_codex_session(path: &Path) -> Option<AgentEvent> {
         .ok()?;
     let mut tail = Vec::new();
     file.read_to_end(&mut tail).ok()?;
-    let at = parse_codex_tail(&String::from_utf8_lossy(&tail))?;
-    Some(AgentEvent::new(
+    let (at, note) = parse_codex_tail(&String::from_utf8_lossy(&tail))?;
+    let mut event = AgentEvent::new(
         AgentSource::Codex,
         AgentOutcome::Done,
         cwd,
         session,
         at,
         None,
-    ))
+    );
+    event.note = note;
+    Some(event)
 }
 
 fn recent_rollouts(dir: &Path, since: SystemTime, depth: u8, out: &mut Vec<(PathBuf, SystemTime)>) {
@@ -315,14 +368,19 @@ fn visible(mut events: Vec<AgentEvent>, dismissed: &[String], now: i64) -> Vec<A
     events
 }
 
-/// Everything worth showing right now, newest first.
-pub fn collect(codex: &mut CodexCache, dismissed: &[String]) -> Vec<AgentEvent> {
+/// Every run of the last two days, dismissed ones included.
+pub fn all_events(codex: &mut CodexCache) -> Vec<AgentEvent> {
     let now = now_secs();
     let mut events = events_dir().map_or_else(Vec::new, |dir| load_hook_events(&dir, now));
     if let Some(home) = home() {
         events.extend(codex.events(&home.join(".codex").join("sessions")));
     }
-    visible(events, dismissed, now)
+    events
+}
+
+/// The runs worth showing right now, newest first.
+pub fn recent(events: Vec<AgentEvent>, dismissed: &[String]) -> Vec<AgentEvent> {
+    visible(events, dismissed, now_secs())
 }
 
 fn hook_config_path(source: AgentSource) -> Option<PathBuf> {
@@ -509,10 +567,19 @@ mod tests {
             line("task_complete", "2026-12-22T03:12:00.500Z"),
         ]
         .join("\n");
-        assert_eq!(parse_codex_tail(&finished), Some(1_797_909_120));
+        assert_eq!(parse_codex_tail(&finished), Some((1_797_909_120, None)));
         let running = format!("{finished}\n{}", line("task_started", "2026-12-22T04:00:00Z"));
         assert_eq!(parse_codex_tail(&running), None);
         assert_eq!(parse_codex_tail("no events"), None);
+    }
+
+    #[test]
+    fn note_is_one_plain_safe_line() {
+        let message = "```\ncode\n```\n\n## **Done**, see [the file](src/a.rs:3)\nmore";
+        assert_eq!(note_line(message).as_deref(), Some("Done, see the file"));
+        assert_eq!(note_line("key sk-abc123\nTests pass").as_deref(), Some("Tests pass"));
+        assert_eq!(note_line("---\n| a | b |"), None);
+        assert_eq!(note_line(&"word ".repeat(60)).unwrap().chars().count(), 120);
     }
 
     #[test]

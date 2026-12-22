@@ -41,12 +41,14 @@ export interface AgentEvent {
   session: string;
   at: number;
   detail: string | null;
+  note: string | null;
 }
 
 export interface AgentsView {
   events: AgentEvent[];
   claudeHook: boolean;
   antigravityHook: boolean;
+  autoProjects: boolean;
 }
 
 export type DeadlineKind = "assignment" | "event";
@@ -120,6 +122,12 @@ export interface ProjectView {
   dueAt: number | null;
   lastModifiedAt: number | null;
   git: GitInfo | null;
+  agent: {
+    source: AgentSource;
+    outcome: AgentEvent["outcome"];
+    note: string | null;
+    at: number;
+  } | null;
 }
 
 export interface NextAction {

@@ -28,7 +28,7 @@ import {
 } from "lucide-react";
 import { CielLogo, CrystalDefs, HeroScene } from "./components/CrystalArt";
 import { AgentsSection } from "./components/AgentsSection";
-import { agentName, agentStatus } from "./components/agentText";
+import { agentName, agentStatus, AGENT_NAMES } from "./components/agentText";
 import { GcalEventForm, type GcalFormValues } from "./components/GcalEventForm";
 import { QuitDialog } from "./components/QuitDialog";
 import { ProjectForm, type ProjectFormValues } from "./components/ProjectForm";
@@ -295,6 +295,10 @@ function formatPastRelative(ts: number | null, nowSecs: number, t: Strings): str
 
 function projectSubtitle(p: ProjectView, t: Strings): string {
   if (p.nextStep && p.nextStep.trim()) return p.nextStep;
+  if (p.agent) {
+    const name = AGENT_NAMES[p.agent.source];
+    return p.agent.note ? `${name}: ${p.agent.note}` : t.agentWorkedHere(name);
+  }
   if (p.git?.isRepo) {
     if (p.git.dirtyFiles > 0) return t.uncommitted(p.git.dirtyFiles);
     if (p.git.lastCommit) return p.git.lastCommit;
@@ -322,6 +326,7 @@ export function App() {
     events: [],
     claudeHook: false,
     antigravityHook: false,
+    autoProjects: true,
   });
   const [projects, setProjects] = useState<ProjectView[]>([]);
   const [nextState, setNextState] = useState<NextActionResponse>(EMPTY_NEXT);

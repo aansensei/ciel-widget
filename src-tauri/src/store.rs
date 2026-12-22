@@ -74,6 +74,10 @@ pub struct AppState {
     pub hidden_sections: Vec<Section>,
     pub dismissed_agents: Vec<String>,
     pub quota_tab: QuotaTab,
+    /// Linked AI tools add their folders to work in progress.
+    pub auto_projects: bool,
+    /// Unix seconds of the newest run already put on the list.
+    pub agent_seen_at: i64,
 }
 
 impl Default for AppState {
@@ -92,6 +96,8 @@ impl Default for AppState {
             hidden_sections: Vec::new(),
             dismissed_agents: Vec::new(),
             quota_tab: QuotaTab::Hourly,
+            auto_projects: true,
+            agent_seen_at: 0,
         }
     }
 }

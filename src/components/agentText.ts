@@ -1,14 +1,14 @@
 import type { AgentEvent, AgentSource } from "../types";
 import type { Strings } from "../i18n";
 
-const NAMES: Record<AgentSource, string> = {
+export const AGENT_NAMES: Record<AgentSource, string> = {
   claude: "Claude",
   codex: "Codex",
   antigravity: "Antigravity",
 };
 
 export function agentName(source: AgentSource): string {
-  return NAMES[source];
+  return AGENT_NAMES[source];
 }
 
 export function agentStatus(event: AgentEvent, t: Strings): string {

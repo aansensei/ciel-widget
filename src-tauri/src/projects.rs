@@ -1,3 +1,4 @@
+use crate::agents::{AgentEvent, AgentOutcome, AgentSource};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -27,6 +28,18 @@ pub struct ProjectEntry {
     pub next_step: Option<String>,
     pub due_at: Option<i64>,
     pub last_modified_at: Option<i64>,
+    #[serde(default)]
+    pub agent: Option<AgentTouch>,
+}
+
+/// The latest run of a linked AI tool inside this folder.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentTouch {
+    pub source: AgentSource,
+    pub outcome: AgentOutcome,
+    pub note: Option<String>,
+    pub at: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -40,6 +53,7 @@ pub struct ProjectView {
     pub due_at: Option<i64>,
     pub last_modified_at: Option<i64>,
     pub git: Option<GitInfo>,
+    pub agent: Option<AgentTouch>,
 }
 
 #[cfg(test)]
@@ -95,6 +109,7 @@ pub fn build_manual_project(
         next_step: clean_next,
         due_at: clean_due,
         last_modified_at: Some(now_ms / 1000),
+        agent: None,
     })
 }
 
@@ -135,7 +150,74 @@ pub fn build_project_from_folder(folder_path: &Path) -> Result<ProjectEntry, Str
         next_step: None,
         due_at: None,
         last_modified_at: mtime,
+        agent: None,
     })
+}
+
+fn folder_key(path: &str) -> String {
+    path.replace('/', "\\").trim_end_matches('\\').to_lowercase()
+}
+
+/// Scratch folders, the home folder and drive roots are not pieces of work.
+fn is_work_folder(path: &Path) -> bool {
+    let key = folder_key(&path.to_string_lossy());
+    let home = std::env::var("USERPROFILE").map(|h| folder_key(&h)).unwrap_or_default();
+    let temp = folder_key(&std::env::temp_dir().to_string_lossy());
+    path.is_dir()
+        && path.parent().is_some()
+        && key != home
+        && !key.starts_with(&temp)
+        && !key.contains("\\appdata\\")
+}
+
+/// Puts runs newer than `seen_at` on their projects, adding the folder when it is missing.
+/// The watermark keeps a removed item away until the folder is worked on again.
+pub fn apply_agent_runs(
+    projects: &mut Vec<ProjectEntry>,
+    mut events: Vec<AgentEvent>,
+    seen_at: &mut i64,
+    accepts: impl Fn(&Path) -> bool,
+) -> bool {
+    events.retain(|e| e.at > *seen_at);
+    events.sort_by_key(|e| e.at);
+    let mut changed = false;
+    for event in events {
+        *seen_at = event.at;
+        changed = true;
+        let path = PathBuf::from(&event.cwd);
+        if event.cwd.is_empty() || !accepts(&path) {
+            continue;
+        }
+        let key = folder_key(&event.cwd);
+        let found = projects
+            .iter()
+            .position(|p| p.folder.as_deref().map(folder_key).as_deref() == Some(key.as_str()));
+        let index = match found {
+            Some(index) => index,
+            None => {
+                let Ok(mut entry) = build_project_from_folder(&path) else {
+                    continue;
+                };
+                entry.id = format!("{}-{}", entry.id, projects.len());
+                projects.push(entry);
+                projects.len() - 1
+            }
+        };
+        let project = &mut projects[index];
+        project.last_modified_at = project.last_modified_at.max(Some(event.at));
+        project.agent = Some(AgentTouch {
+            source: event.source,
+            outcome: event.outcome,
+            note: event.note,
+            at: event.at,
+        });
+    }
+    changed
+}
+
+/// The rule `apply_agent_runs` uses outside tests.
+pub fn accepts_work_folder(path: &Path) -> bool {
+    is_work_folder(path)
 }
 
 pub fn enrich_project(entry: &ProjectEntry) -> ProjectView {
@@ -167,6 +249,7 @@ pub fn enrich_project(entry: &ProjectEntry) -> ProjectView {
         due_at: entry.due_at,
         last_modified_at,
         git,
+        agent: entry.agent.clone(),
     }
 }
 
@@ -313,6 +396,34 @@ mod tests {
         let listing = "C:\\VS\\bin\\code\r\nC:\\VS\\bin\\code.cmd\r\n";
         assert_eq!(pick_launchable(listing), Some(PathBuf::from("C:\\VS\\bin\\code.cmd")));
         assert_eq!(pick_launchable("C:\\VS\\bin\\code\r\n"), None);
+    }
+
+    #[test]
+    fn agent_runs_add_folders_once_and_respect_removal() {
+        let dir = std::env::temp_dir().join("ciel-agent-run-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let run = |at, note: &str| AgentEvent {
+            key: format!("codex:s:{at}"),
+            source: AgentSource::Codex,
+            outcome: AgentOutcome::Done,
+            project: "x".into(),
+            session: "s".into(),
+            at,
+            detail: None,
+            cwd: dir.to_string_lossy().to_string(),
+            note: Some(note.to_string()),
+        };
+        let mut list = Vec::new();
+        let mut seen = 0;
+        assert!(apply_agent_runs(&mut list, vec![run(20, "new"), run(10, "old")], &mut seen, |_| true));
+        assert_eq!((list.len(), seen), (1, 20));
+        assert_eq!(list[0].agent.as_ref().unwrap().note.as_deref(), Some("new"));
+
+        list.clear();
+        assert!(!apply_agent_runs(&mut list, vec![run(20, "new")], &mut seen, |_| true));
+        assert!(list.is_empty());
+
+        assert!(!accepts_work_folder(&dir), "temp folders are not work");
     }
 
     #[test]

@@ -235,6 +235,7 @@ mod tests {
             due_at: None,
             last_modified_at: Some(last_modified_at),
             git: None,
+            agent: None,
         }
     }
 

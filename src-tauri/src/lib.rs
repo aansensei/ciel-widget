@@ -878,25 +878,36 @@ pub struct AgentsView {
     events: Vec<AgentEvent>,
     claude_hook: bool,
     antigravity_hook: bool,
+    auto_projects: bool,
 }
 
 fn agents_view(app: &AppHandle) -> AgentsView {
     let store = app.state::<AgentStore>();
-    let dismissed = app
-        .state::<ManagedState>()
-        .data
-        .lock()
-        .expect("state mutex poisoned")
-        .dismissed_agents
-        .clone();
-    let events = agents::collect(
-        &mut store.codex.lock().expect("codex cache poisoned"),
-        &dismissed,
-    );
+    let events = agents::all_events(&mut store.codex.lock().expect("codex cache poisoned"));
+    let state = app.state::<ManagedState>();
+
+    let (dismissed, auto_projects, logged) = {
+        let mut data = state.data.lock().expect("state mutex poisoned");
+        let data = &mut *data;
+        let logged = data.auto_projects
+            && projects::apply_agent_runs(
+                &mut data.projects,
+                events.clone(),
+                &mut data.agent_seen_at,
+                projects::accepts_work_folder,
+            );
+        (data.dismissed_agents.clone(), data.auto_projects, logged)
+    };
+    if logged {
+        let _ = state.save_now();
+        emit_projects(app);
+    }
+
     AgentsView {
-        events,
+        events: agents::recent(events, &dismissed),
         claude_hook: agents::hook_installed(AgentSource::Claude),
         antigravity_hook: agents::hook_installed(AgentSource::Antigravity),
+        auto_projects,
     }
 }
 
@@ -920,6 +931,17 @@ fn get_agents(app: AppHandle) -> AgentsView {
 #[tauri::command]
 fn set_agent_hook(app: AppHandle, source: AgentSource, enabled: bool) -> Result<AgentsView, String> {
     agents::set_hook(source, enabled)?;
+    Ok(publish_agents(&app))
+}
+
+#[tauri::command]
+fn set_auto_projects(
+    app: AppHandle,
+    state: tauri::State<'_, ManagedState>,
+    enabled: bool,
+) -> Result<AgentsView, String> {
+    state.data.lock().expect("state mutex poisoned").auto_projects = enabled;
+    state.save_now()?;
     Ok(publish_agents(&app))
 }
 
@@ -1160,6 +1182,7 @@ pub fn run() {
             get_agents,
             set_agent_hook,
             dismiss_agents,
+            set_auto_projects,
             set_widget_size,
             set_section_visible,
             set_quota_tab,

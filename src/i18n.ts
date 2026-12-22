@@ -129,6 +129,9 @@ const vi = {
   clearAll: "Xóa hết",
   dismiss: (name: string) => `Bỏ ${name}`,
   notifyTitle: "Báo khi chạy xong",
+  autoProjects: "Tự ghi vào Đang dở",
+  autoProjectsHint: "AI chạy xong ở thư mục nào thì thêm thư mục đó",
+  agentWorkedHere: (name: string) => `${name} vừa làm ở đây`,
   notifyCodexHint: "Tự nhận, không cần bật",
   notifyHint:
     "Bật thì Ciel thêm một dòng vào file cài đặt của công cụ đó và giữ bản sao cũ. Phiên đang mở có thể cần mở lại. ChatGPT trên web không báo được.",
@@ -303,6 +306,9 @@ const en: Strings = {
   clearAll: "Clear",
   dismiss: (name: string) => `Dismiss ${name}`,
   notifyTitle: "Tell me when a run ends",
+  autoProjects: "Fill work in progress",
+  autoProjectsHint: "Adds the folder an AI tool just worked in",
+  agentWorkedHere: (name: string) => `${name} worked here`,
   notifyCodexHint: "Picked up automatically",
   notifyHint:
     "Turning one on adds an entry to that tool's settings file and keeps a copy of the old one. Open sessions may need a restart. ChatGPT on the web cannot report.",
