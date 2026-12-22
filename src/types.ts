@@ -112,3 +112,23 @@ export interface NextActionResponse {
   index: number;
   suggestedTool: ToolSuggestion | null;
 }
+
+export interface GcalEvent {
+  id: string;
+  title: string;
+  dueAt: number;
+  allDay: boolean;
+  dateKey: string;
+  startTime: string | null;
+  durationMins: number;
+  url: string | null;
+}
+
+export interface GcalView {
+  hasCredentials: boolean;
+  connected: boolean;
+  connecting: boolean;
+  fetchedAt: number | null;
+  error: string | null;
+  events: GcalEvent[];
+}

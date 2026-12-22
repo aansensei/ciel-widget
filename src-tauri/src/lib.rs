@@ -1,3 +1,4 @@
+mod gcal;
 mod hotkey;
 mod ics;
 mod lang;
@@ -8,6 +9,8 @@ mod secrets;
 mod store;
 mod tray;
 mod window;
+
+use crate::gcal::{GcalStore, GcalView};
 
 use crate::ics::{
     apply_completed_flags, fetch_ics_text, load_cache, parse_ics_feed, save_cache_atomic,
@@ -40,6 +43,7 @@ use std::os::windows::process::CommandExt;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 pub const EVENT_DEADLINES_CHANGED: &str = "ciel://deadlines-changed";
+pub const EVENT_GCAL_CHANGED: &str = "ciel://gcal-changed";
 pub const EVENT_QUOTAS_CHANGED: &str = "ciel://quotas-changed";
 pub const EVENT_PROJECTS_CHANGED: &str = "ciel://projects-changed";
 const REFRESH_INTERVAL_SECS: u64 = 30 * 60;
@@ -272,21 +276,44 @@ fn set_theme(
     Ok(theme)
 }
 
+pub fn emit_gcal(app: &AppHandle) {
+    let gs = app.state::<GcalStore>();
+    let _ = app.emit(EVENT_GCAL_CHANGED, gs.view());
+}
+
+fn perform_gcal_refresh(app: &AppHandle) -> Result<GcalView, String> {
+    let gs = app.state::<GcalStore>();
+    if !secrets::has_gcal_refresh_token() {
+        *gs.last_error.lock().expect("gcal error poisoned") = None;
+        emit_gcal(app);
+        return Ok(gs.view());
+    }
+    let res = gcal::fetch_events(&gs);
+    if let Err(ref err) = res {
+        *gs.last_error.lock().expect("gcal error poisoned") = Some(err.clone());
+    }
+    emit_gcal(app);
+    res.map(|_| gs.view())
+}
+
 #[tauri::command]
 fn set_language(
     app: AppHandle,
     state: tauri::State<'_, ManagedState>,
     dl: tauri::State<'_, DeadlinesStore>,
+    gs: tauri::State<'_, GcalStore>,
     language: lang::Language,
 ) -> Result<(), String> {
     state.data.lock().expect("state mutex poisoned").language = language;
     lang::set(language);
     hotkey::relocalize_error(&state);
     *dl.last_error.lock().expect("deadlines error poisoned") = None;
+    *gs.last_error.lock().expect("gcal error poisoned") = None;
     state.save_now()?;
     tray::sync_language(&app);
     window::emit_state(&app);
     emit_deadlines(&app);
+    emit_gcal(&app);
     Ok(())
 }
 
@@ -559,17 +586,144 @@ fn open_project_target(
 }
 
 #[tauri::command]
+fn get_gcal(gs: tauri::State<'_, GcalStore>) -> GcalView {
+    gs.view()
+}
+
+#[tauri::command]
+fn save_gcal_credentials(
+    app: AppHandle,
+    client_id: String,
+    client_secret: String,
+) -> Result<GcalView, String> {
+    secrets::set_gcal_credentials(&client_id, &client_secret)?;
+    let gs = app.state::<GcalStore>();
+    *gs.last_error.lock().expect("gcal error poisoned") = None;
+    emit_gcal(&app);
+    Ok(gs.view())
+}
+
+#[tauri::command]
+fn clear_gcal_credentials(app: AppHandle) -> Result<GcalView, String> {
+    let gs = app.state::<GcalStore>();
+    let _ = gcal::disconnect(&gs);
+    secrets::clear_gcal_credentials()?;
+    gs.clear_runtime();
+    *gs.last_error.lock().expect("gcal error poisoned") = None;
+    emit_gcal(&app);
+    Ok(gs.view())
+}
+
+#[tauri::command]
+async fn connect_gcal(app: AppHandle) -> Result<GcalView, String> {
+    let app_for_task = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let gs = app_for_task.state::<GcalStore>();
+        let browser_app = app_for_task.clone();
+        let res = gcal::connect_interactive(&gs, move |url| {
+            open_https_url(url.to_string()).or_else(|e| {
+                let _ = browser_app;
+                Err(e)
+            })
+        });
+        emit_gcal(&app_for_task);
+        res?;
+        let _ = perform_gcal_refresh(&app_for_task);
+        Ok(gs.view())
+    })
+    .await
+    .map_err(|e| format!("{}: {e}", crate::lang::tr("Lỗi tác vụ Google", "Google task failed")))?
+}
+
+#[tauri::command]
+async fn disconnect_gcal(app: AppHandle) -> Result<GcalView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let gs = app.state::<GcalStore>();
+        let res = gcal::disconnect(&gs);
+        emit_gcal(&app);
+        res.map(|()| gs.view())
+    })
+    .await
+    .map_err(|e| format!("{}: {e}", crate::lang::tr("Lỗi ngắt kết nối Google", "Google disconnect failed")))?
+}
+
+#[tauri::command]
+async fn refresh_gcal(app: AppHandle) -> Result<GcalView, String> {
+    tauri::async_runtime::spawn_blocking(move || perform_gcal_refresh(&app))
+        .await
+        .map_err(|e| format!("{}: {e}", crate::lang::tr("Lỗi tải lịch Google", "Google refresh failed")))?
+}
+
+#[tauri::command]
+async fn create_gcal_event(
+    app: AppHandle,
+    title: String,
+    date_key: String,
+    start_time: Option<String>,
+    duration_mins: Option<i64>,
+) -> Result<GcalView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let gs = app.state::<GcalStore>();
+        let res = gcal::create_event(&gs, &title, &date_key, start_time.as_deref(), duration_mins);
+        emit_gcal(&app);
+        res.map(|_| gs.view())
+    })
+    .await
+    .map_err(|e| format!("{}: {e}", crate::lang::tr("Lỗi tạo sự kiện Google", "Google event create failed")))?
+}
+
+#[tauri::command]
+async fn update_gcal_event(
+    app: AppHandle,
+    event_id: String,
+    title: String,
+    date_key: String,
+    start_time: Option<String>,
+    duration_mins: Option<i64>,
+) -> Result<GcalView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let gs = app.state::<GcalStore>();
+        let res = gcal::update_event(
+            &gs,
+            &event_id,
+            &title,
+            &date_key,
+            start_time.as_deref(),
+            duration_mins,
+        );
+        emit_gcal(&app);
+        res.map(|_| gs.view())
+    })
+    .await
+    .map_err(|e| format!("{}: {e}", crate::lang::tr("Lỗi sửa sự kiện Google", "Google event update failed")))?
+}
+
+#[tauri::command]
+async fn delete_gcal_event(app: AppHandle, event_id: String) -> Result<GcalView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let gs = app.state::<GcalStore>();
+        let res = gcal::delete_event(&gs, &event_id);
+        emit_gcal(&app);
+        res.map(|_| gs.view())
+    })
+    .await
+    .map_err(|e| format!("{}: {e}", crate::lang::tr("Lỗi xóa sự kiện Google", "Google event delete failed")))?
+}
+
+#[tauri::command]
 fn get_next_action(
     state: tauri::State<'_, ManagedState>,
     dl: tauri::State<'_, DeadlinesStore>,
+    gs: tauri::State<'_, GcalStore>,
     qs: tauri::State<'_, QuotaStore>,
     skip_index: usize,
 ) -> NextActionResponse {
-    let deadlines_view = dl.view(&state);
+    let mut combined = dl.view(&state).items;
+    combined.extend(gs.deadline_items());
     let projects = projects_snapshot(&state);
     let quotas = qs.snapshot();
     let now_secs = Utc::now().timestamp();
-    compute_next_action(&deadlines_view.items, &projects, &quotas, now_secs, skip_index)
+    compute_next_action(&combined, &projects, &quotas, now_secs, skip_index)
 }
 
 #[tauri::command]
@@ -631,6 +785,7 @@ pub fn run() {
 
             app.manage(ManagedState::new(state_path, initial));
             app.manage(DeadlinesStore::new(cache_path));
+            app.manage(GcalStore::default());
             app.manage(QuotaStore::new(claude_path));
 
             if let Some(win) = window::main_window(app.handle()) {
@@ -702,11 +857,14 @@ pub fn run() {
             tray::init(app.handle(), pinned, collapsed)?;
             hotkey::register_initial(app.handle(), &initial_hotkey);
 
-            // Background Canvas ICS refresh on startup and every 30 minutes.
+            // Background Canvas ICS and Google Calendar refresh on startup and every 30 minutes.
             let refresh_handle = app.handle().clone();
             std::thread::spawn(move || loop {
                 if secrets::has_canvas_url() {
                     let _ = perform_deadlines_refresh(&refresh_handle);
+                }
+                if secrets::has_gcal_refresh_token() {
+                    let _ = perform_gcal_refresh(&refresh_handle);
                 }
                 std::thread::sleep(Duration::from_secs(REFRESH_INTERVAL_SECS));
             });
@@ -746,6 +904,15 @@ pub fn run() {
             update_project_next_step,
             open_project_target,
             get_next_action,
+            get_gcal,
+            save_gcal_credentials,
+            clear_gcal_credentials,
+            connect_gcal,
+            disconnect_gcal,
+            refresh_gcal,
+            create_gcal_event,
+            update_gcal_event,
+            delete_gcal_event,
             open_https_url,
         ])
         .build(tauri::generate_context!())

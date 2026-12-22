@@ -60,6 +60,20 @@ With the `x86_64-pc-windows-gnu` toolchain, put the WinLibs `bin` folder (a path
 
 Early personal project. The build and unit tests pass. Still to be checked by hand: a real Canvas feed link, start with Windows, drag and drop, and uninstall.
 
+## Google Calendar (optional, two-way)
+
+Ciel can show events from your `primary` Google Calendar for the next 60 days alongside Canvas deadlines, and create, edit or delete events from inside the widget. Because this repo is public, no OAuth client credentials are included.
+
+To create your own Desktop OAuth client:
+
+1. Open [Google Cloud Console](https://console.cloud.google.com/) and create or pick a project.
+2. Go to **APIs & Services > Library**, search for **Google Calendar API**, and enable it.
+3. Go to **APIs & Services > OAuth consent screen** (or **Google Auth platform**): choose **External**, fill in the app name and email, add the scope `https://www.googleapis.com/auth/calendar.events`, and add your own Google account under **Test users**.
+4. Go to **Credentials > Create credentials > OAuth client ID**, choose **Desktop app**, and create it.
+5. Copy the **Client ID** and **Client secret**, open **Ciel > Settings > Google Calendar**, paste both, click **Save keys**, then click **Connect**.
+
+Ciel uses the system browser with loopback redirect (`http://127.0.0.1:<random port>`), PKCE `S256` and `state` verification. Client ID, Client secret and the refresh token are stored only in Windows Credential Manager (never in JSON, logs or git). Clicking **Disconnect** revokes the token at `https://oauth2.googleapis.com/revoke` and removes it locally.
+
 ## Security
 
 * The Canvas feed link is stored in Windows Credential Manager, never in JSON, logs or git.

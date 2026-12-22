@@ -484,19 +484,23 @@ dependencies = [
 name = "ciel"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "chrono",
  "chrono-tz",
+ "getrandom 0.4.4",
  "ical",
  "keyring",
  "rrule",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-autostart",
  "tauri-plugin-global-shortcut",
  "tauri-plugin-single-instance",
  "ureq",
+ "url",
 ]
 
 [[package]]
