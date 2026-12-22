@@ -36,6 +36,7 @@ pub struct AppState {
     pub collapsed: bool,
     pub hotkey: String,
     pub position: Option<WindowPos>,
+    pub completed_uids: Vec<String>,
 }
 
 impl Default for AppState {
@@ -47,6 +48,7 @@ impl Default for AppState {
             collapsed: false,
             hotkey: DEFAULT_HOTKEY.to_string(),
             position: None,
+            completed_uids: Vec::new(),
         }
     }
 }
@@ -190,6 +192,7 @@ mod tests {
             collapsed: true,
             hotkey: "Ctrl+Shift+C".to_string(),
             position: Some(WindowPos { x: 120, y: 240 }),
+            completed_uids: vec!["event-assignment-1".to_string()],
         };
 
         save_state_atomic(&path, &expected).expect("save should succeed");
@@ -201,6 +204,7 @@ mod tests {
         assert!(loaded.collapsed);
         assert_eq!(loaded.hotkey, "Ctrl+Shift+C");
         assert_eq!(loaded.position, Some(WindowPos { x: 120, y: 240 }));
+        assert_eq!(loaded.completed_uids, vec!["event-assignment-1".to_string()]);
 
         let _ = fs::remove_dir_all(&dir);
     }

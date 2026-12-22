@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
   AlertCircle,
   CalendarClock,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Diamond,
   Folder,
   Maximize2,
   Minimize2,
@@ -14,7 +18,13 @@ import {
 } from "lucide-react";
 import { CielLogo, CrystalDefs, HeroScene } from "./components/CrystalArt";
 import { SettingsView } from "./components/SettingsView";
-import { QUOTA_PROVIDERS, type AppSnapshot, type ThemeMode } from "./types";
+import {
+  QUOTA_PROVIDERS,
+  type AppSnapshot,
+  type DeadlineItem,
+  type DeadlinesView,
+  type ThemeMode,
+} from "./types";
 
 const DAY_NAMES = [
   "Chủ Nhật",
@@ -26,6 +36,15 @@ const DAY_NAMES = [
   "Thứ Bảy",
 ];
 
+const SHORT_DAYS = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+
+const EMPTY_DEADLINES: DeadlinesView = {
+  hasFeedUrl: false,
+  fetchedAt: null,
+  error: null,
+  items: [],
+};
+
 function formatClock(now: Date): string {
   const day = DAY_NAMES[now.getDay()];
   const hh = String(now.getHours()).padStart(2, "0");
@@ -33,28 +52,100 @@ function formatClock(now: Date): string {
   return `${day} ${hh}:${mm}`;
 }
 
+function formatDateBadge(dateKey: string): { day: string; weekday: string } {
+  const parts = dateKey.split("-").map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) {
+    return { day: "--", weekday: "" };
+  }
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  return { day: String(parts[2]), weekday: SHORT_DAYS[d.getDay()] ?? "" };
+}
+
+function formatRelative(dueAt: number, nowSecs: number): {
+  big: string;
+  unit: string;
+  short: string;
+  urgent: boolean;
+} {
+  const diff = dueAt - nowSecs;
+  if (diff < 0) {
+    const overdueHours = Math.max(1, Math.round(Math.abs(diff) / 3600));
+    if (overdueHours < 48) {
+      return {
+        big: String(overdueHours),
+        unit: "giờ quá hạn",
+        short: "quá hạn",
+        urgent: true,
+      };
+    }
+    const overdueDays = Math.round(overdueHours / 24);
+    return {
+      big: String(overdueDays),
+      unit: "ngày quá hạn",
+      short: "quá hạn",
+      urgent: true,
+    };
+  }
+  if (diff < 3600) {
+    const mins = Math.max(1, Math.ceil(diff / 60));
+    return { big: String(mins), unit: "phút nữa", short: `${mins} phút`, urgent: true };
+  }
+  if (diff < 24 * 3600) {
+    const hours = Math.max(1, Math.round(diff / 3600));
+    return { big: String(hours), unit: "giờ nữa", short: `${hours} giờ`, urgent: true };
+  }
+  const days = Math.round(diff / (24 * 3600));
+  return { big: String(days), unit: "ngày nữa", short: `${days} ngày`, urgent: false };
+}
+
+function formatDueClock(item: DeadlineItem): string {
+  if (item.allDay) return "cả ngày";
+  const d = new Date(item.dueAt * 1000);
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `nộp trước ${hh}:${mm}`;
+}
+
+function formatShortTime(ts: number | null): string {
+  if (!ts) return "";
+  const d = new Date(ts * 1000);
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
 export function App() {
   const [snapshot, setSnapshot] = useState<AppSnapshot | null>(null);
+  const [deadlines, setDeadlines] = useState<DeadlinesView>(EMPTY_DEADLINES);
   const [view, setView] = useState<"home" | "settings">("home");
-  const [clock, setClock] = useState(() => formatClock(new Date()));
+  const [showDone, setShowDone] = useState(false);
+  const [nowDate, setNowDate] = useState(() => new Date());
   const [hotkeyFeedback, setHotkeyFeedback] = useState<{
+    kind: "ok" | "error";
+    text: string;
+  } | null>(null);
+  const [canvasFeedback, setCanvasFeedback] = useState<{
     kind: "ok" | "error";
     text: string;
   } | null>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      setClock(formatClock(new Date()));
+      setNowDate(new Date());
     }, 15000);
     return () => window.clearInterval(timer);
   }, []);
 
   useEffect(() => {
     let active = true;
-    invoke<AppSnapshot>("get_app_state")
-      .then((initial) => {
+    Promise.all([
+      invoke<AppSnapshot>("get_app_state"),
+      invoke<DeadlinesView>("get_deadlines"),
+    ])
+      .then(([initialState, initialDeadlines]) => {
         if (!active) return;
-        setSnapshot(initial);
+        setSnapshot(initialState);
+        setDeadlines(initialDeadlines);
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
             void invoke("ready_to_show");
@@ -70,34 +161,55 @@ export function App() {
     const unlistenState = listen<AppSnapshot>("ciel://state-changed", (ev) => {
       setSnapshot(ev.payload);
     });
+    const unlistenDeadlines = listen<DeadlinesView>(
+      "ciel://deadlines-changed",
+      (ev) => {
+        setDeadlines(ev.payload);
+      }
+    );
     const unlistenSettings = listen("ciel://open-settings", () => {
       setView("settings");
       setHotkeyFeedback(null);
+      setCanvasFeedback(null);
     });
 
     return () => {
       active = false;
       void unlistenState.then((fn) => fn());
+      void unlistenDeadlines.then((fn) => fn());
       void unlistenSettings.then((fn) => fn());
     };
   }, []);
+
+  const nowSecs = Math.floor(nowDate.getTime() / 1000);
+  const clock = useMemo(() => formatClock(nowDate), [nowDate]);
+
+  const { heroItem, upcomingItems, doneItems } = useMemo(() => {
+    const pending = deadlines.items.filter(
+      (i) => !i.completed && i.dueAt >= nowSecs - 7 * 86400
+    );
+    const done = deadlines.items.filter((i) => i.completed);
+    // Prioritize assignments when building hero spotlight, fallback to next event.
+    const hero =
+      pending.find((i) => i.kind === "assignment") ?? pending[0] ?? null;
+    const rest = hero ? pending.filter((i) => i.uid !== hero.uid) : pending;
+    return { heroItem: hero, upcomingItems: rest, doneItems: done };
+  }, [deadlines.items, nowSecs]);
 
   const handleTogglePin = useCallback(async () => {
     try {
       await invoke<boolean>("toggle_pin");
     } catch {
-      // State event stays authoritative
+      // Event keeps state authoritative
     }
   }, []);
 
   const handleToggleCollapse = useCallback(async () => {
     try {
       const next = await invoke<boolean>("toggle_collapse");
-      if (next) {
-        setView("home");
-      }
+      if (next) setView("home");
     } catch {
-      // State event stays authoritative
+      // Event keeps state authoritative
     }
   }, []);
 
@@ -105,7 +217,7 @@ export function App() {
     try {
       await invoke<ThemeMode>("set_theme", { theme });
     } catch {
-      // State event stays authoritative
+      // Event keeps state authoritative
     }
   }, []);
 
@@ -114,7 +226,7 @@ export function App() {
     try {
       await invoke<boolean>("set_autostart", { enabled: !snapshot.autostart });
     } catch {
-      // State event stays authoritative
+      // Event keeps state authoritative
     }
   }, [snapshot]);
 
@@ -127,6 +239,70 @@ export function App() {
       setHotkeyFeedback({ kind: "error", text: String(err) });
     }
   }, []);
+
+  const handleSaveCanvasUrl = useCallback(async (url: string) => {
+    setCanvasFeedback(null);
+    try {
+      const next = await invoke<DeadlinesView>("set_canvas_url", { url });
+      setDeadlines(next);
+      setCanvasFeedback({
+        kind: "ok",
+        text: `Đã kết nối và tải ${next.items.length} mục.`,
+      });
+    } catch (err) {
+      setCanvasFeedback({ kind: "error", text: String(err) });
+    }
+  }, []);
+
+  const handleClearCanvasUrl = useCallback(async () => {
+    setCanvasFeedback(null);
+    try {
+      const next = await invoke<DeadlinesView>("clear_canvas_url");
+      setDeadlines(next);
+      setCanvasFeedback({ kind: "ok", text: "Đã xóa link Canvas." });
+    } catch (err) {
+      setCanvasFeedback({ kind: "error", text: String(err) });
+    }
+  }, []);
+
+  const handleRefreshDeadlines = useCallback(async () => {
+    setCanvasFeedback(null);
+    try {
+      const next = await invoke<DeadlinesView>("refresh_deadlines");
+      setDeadlines(next);
+      setCanvasFeedback({
+        kind: "ok",
+        text: `Đã tải lại ${next.items.length} mục.`,
+      });
+    } catch (err) {
+      setCanvasFeedback({ kind: "error", text: String(err) });
+    }
+  }, []);
+
+  const handleToggleCompleted = useCallback(async (uid: string) => {
+    try {
+      const next = await invoke<DeadlinesView>("toggle_deadline_completed", {
+        uid,
+      });
+      setDeadlines(next);
+    } catch {
+      // Event keeps state authoritative
+    }
+  }, []);
+
+  const handlePrimaryAction = useCallback(async () => {
+    if (heroItem?.url) {
+      try {
+        await invoke("open_https_url", { url: heroItem.url });
+        return;
+      } catch {
+        // Fallback to settings if blocked
+      }
+    }
+    setHotkeyFeedback(null);
+    setCanvasFeedback(null);
+    setView("settings");
+  }, [heroItem]);
 
   const handleHide = useCallback(async () => {
     await invoke("hide_window");
@@ -149,16 +325,16 @@ export function App() {
         !snapshot.collapsed &&
         document.activeElement === document.body
       ) {
-        setView("settings");
+        void handlePrimaryAction();
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [view, snapshot, handleHide]);
+  }, [view, snapshot, handleHide, handlePrimaryAction]);
 
-  if (!snapshot) {
-    return null;
-  }
+  if (!snapshot) return null;
+
+  const heroRel = heroItem ? formatRelative(heroItem.dueAt, nowSecs) : null;
 
   if (snapshot.collapsed) {
     return (
@@ -168,8 +344,14 @@ export function App() {
           <div className="pill" data-tauri-drag-region>
             <CielLogo size={24} />
             <div className="pill-text" data-tauri-drag-region>
-              <span>Ciel</span>
-              <small>Chưa có hạn</small>
+              <span>{heroItem ? heroItem.title : "Ciel"}</span>
+              {heroRel ? (
+                <strong className={heroRel.urgent ? "is-urgent" : ""}>
+                  {heroRel.short}
+                </strong>
+              ) : (
+                <small>Chưa có hạn</small>
+              )}
             </div>
             <button
               type="button"
@@ -191,13 +373,18 @@ export function App() {
         <CrystalDefs />
         <SettingsView
           snapshot={snapshot}
+          deadlines={deadlines}
           onBack={() => setView("home")}
           onThemeChange={handleThemeChange}
           onTogglePin={handleTogglePin}
           onToggleAutostart={handleToggleAutostart}
           onSaveHotkey={handleSaveHotkey}
+          onSaveCanvasUrl={handleSaveCanvasUrl}
+          onClearCanvasUrl={handleClearCanvasUrl}
+          onRefreshDeadlines={handleRefreshDeadlines}
           onHide={handleHide}
           hotkeyFeedback={hotkeyFeedback}
+          canvasFeedback={canvasFeedback}
         />
       </>
     );
@@ -222,6 +409,7 @@ export function App() {
               title="Cài đặt"
               onClick={() => {
                 setHotkeyFeedback(null);
+                setCanvasFeedback(null);
                 setView("settings");
               }}
             >
@@ -253,24 +441,42 @@ export function App() {
           </div>
 
           <div className="now">
-            <div className="count">
-              <strong>Sẵn sàng</strong>
-            </div>
-            <h1>Chưa có hạn sắp tới</h1>
-            <p className="sub">Phím tắt {snapshot.hotkey}</p>
+            {heroItem && heroRel ? (
+              <>
+                <div className={`count ${heroRel.urgent ? "is-urgent" : ""}`}>
+                  <strong className="is-big">{heroRel.big}</strong>
+                  <span>{heroRel.unit}</span>
+                </div>
+                <h1 title={heroItem.title}>{heroItem.title}</h1>
+                <p className="sub">
+                  {heroItem.course
+                    ? `${heroItem.course}, ${formatDueClock(heroItem)}`
+                    : formatDueClock(heroItem)}
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="count">
+                  <strong>Sẵn sàng</strong>
+                </div>
+                <h1>
+                  {deadlines.hasFeedUrl
+                    ? "Không còn hạn gần"
+                    : "Chưa có hạn sắp tới"}
+                </h1>
+                <p className="sub">
+                  {deadlines.hasFeedUrl
+                    ? `Cập nhật ${formatShortTime(deadlines.fetchedAt)}`
+                    : `Phím tắt ${snapshot.hotkey}`}
+                </p>
+              </>
+            )}
           </div>
         </header>
 
         <div className="acts">
-          <button
-            type="button"
-            className="go"
-            onClick={() => {
-              setHotkeyFeedback(null);
-              setView("settings");
-            }}
-          >
-            Cài đặt
+          <button type="button" className="go" onClick={() => void handlePrimaryAction()}>
+            {heroItem?.url ? "Mở đồ làm" : "Cài đặt"}
             <kbd>Enter</kbd>
           </button>
           <button
@@ -292,18 +498,121 @@ export function App() {
             </div>
           )}
 
-          <section>
-            <h2 className="section-title">Sau đó</h2>
-            <div className="row is-muted">
-              <span className="date" aria-hidden="true">
-                <CalendarClock size={15} strokeWidth={1.75} />
+          {deadlines.error && (
+            <div className="notice" role="alert">
+              <AlertCircle size={14} strokeWidth={1.85} />
+              <span>
+                {deadlines.error}
+                {deadlines.fetchedAt
+                  ? ` (dữ liệu lúc ${formatShortTime(deadlines.fetchedAt)})`
+                  : ""}
               </span>
-              <div className="t">
-                <p>Chưa kết nối Canvas</p>
-                <small>Sẽ thêm ở pha 2</small>
-              </div>
-              <span className="when">trống</span>
             </div>
+          )}
+
+          <section>
+            <div className="section-head">
+              <h2 className="section-title">Sau đó</h2>
+              {deadlines.fetchedAt && (
+                <span className="section-meta">
+                  {formatShortTime(deadlines.fetchedAt)}
+                </span>
+              )}
+            </div>
+
+            {upcomingItems.length > 0 ? (
+              upcomingItems.slice(0, 12).map((item) => {
+                const badge = formatDateBadge(item.dateKey);
+                const rel = formatRelative(item.dueAt, nowSecs);
+                return (
+                  <div
+                    className={`row ${rel.urgent ? "is-urgent" : ""}`}
+                    key={item.uid}
+                  >
+                    <span className="date">
+                      <b>{badge.day}</b>
+                      <small>{badge.weekday}</small>
+                    </span>
+                    <div className="t">
+                      <p title={item.title}>{item.title}</p>
+                      <small>
+                        {item.course ??
+                          (item.kind === "assignment" ? "Bài tập" : "Sự kiện")}
+                      </small>
+                    </div>
+                    <span className="when">{rel.short}</span>
+                    <button
+                      type="button"
+                      className="tick-btn"
+                      aria-label={`Đánh dấu xong ${item.title}`}
+                      onClick={() => void handleToggleCompleted(item.uid)}
+                    >
+                      <Diamond size={14} strokeWidth={1.75} />
+                    </button>
+                  </div>
+                );
+              })
+            ) : (
+              <div className="row is-muted">
+                <span className="date" aria-hidden="true">
+                  <CalendarClock size={15} strokeWidth={1.75} />
+                </span>
+                <div className="t">
+                  <p>
+                    {deadlines.hasFeedUrl
+                      ? "Không còn lịch khác"
+                      : "Chưa kết nối Canvas"}
+                  </p>
+                  <small>
+                    {deadlines.hasFeedUrl
+                      ? "Đã cập nhật mới nhất"
+                      : "Dán link Calendar Feed trong Cài đặt"}
+                  </small>
+                </div>
+                <span className="when">trống</span>
+              </div>
+            )}
+
+            {doneItems.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  className="done-toggle"
+                  onClick={() => setShowDone((v) => !v)}
+                >
+                  {showDone ? (
+                    <ChevronDown size={13} strokeWidth={1.85} />
+                  ) : (
+                    <ChevronRight size={13} strokeWidth={1.85} />
+                  )}
+                  Đã xong ({doneItems.length})
+                </button>
+                {showDone &&
+                  doneItems.map((item) => {
+                    const badge = formatDateBadge(item.dateKey);
+                    return (
+                      <div className="row is-done" key={item.uid}>
+                        <span className="date">
+                          <b>{badge.day}</b>
+                          <small>{badge.weekday}</small>
+                        </span>
+                        <div className="t">
+                          <p title={item.title}>{item.title}</p>
+                          <small>{item.course ?? "Đã đánh dấu"}</small>
+                        </div>
+                        <button
+                          type="button"
+                          className="tick-btn is-checked"
+                          aria-label={`Bỏ đánh dấu ${item.title}`}
+                          onClick={() => void handleToggleCompleted(item.uid)}
+                        >
+                          <Check size={14} strokeWidth={2.2} />
+                        </button>
+                      </div>
+                    );
+                  })}
+              </>
+            )}
           </section>
 
           <section>

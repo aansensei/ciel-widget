@@ -15,6 +15,28 @@ export interface AppSnapshot {
   position: WindowPos | null;
 }
 
+export type DeadlineKind = "assignment" | "event";
+
+export interface DeadlineItem {
+  uid: string;
+  baseUid: string;
+  title: string;
+  course: string | null;
+  kind: DeadlineKind;
+  dueAt: number;
+  allDay: boolean;
+  dateKey: string;
+  url: string | null;
+  completed: boolean;
+}
+
+export interface DeadlinesView {
+  hasFeedUrl: boolean;
+  fetchedAt: number | null;
+  error: string | null;
+  items: DeadlineItem[];
+}
+
 export interface QuotaPlaceholder {
   provider: "claude" | "codex" | "antigravity";
   label: string;

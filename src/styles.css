@@ -419,6 +419,113 @@ section {
   clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
 }
 
+.date b {
+  font: 600 17px var(--font-num);
+  color: var(--text);
+}
+
+.date small {
+  font-size: 10px;
+  color: var(--soft);
+  margin-top: 2px;
+}
+
+.row.is-urgent .date b,
+.row.is-urgent .when {
+  color: var(--urgent);
+}
+
+.row.is-done {
+  opacity: 0.56;
+}
+
+.row.is-done .t p {
+  text-decoration: line-through;
+}
+
+.tick-btn {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--soft);
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  transition: color 120ms ease, transform 120ms ease, background-color 120ms ease;
+}
+
+.tick-btn:hover {
+  background: var(--row-active);
+  color: var(--fill);
+}
+
+.tick-btn:active {
+  transform: scale(0.88);
+}
+
+.tick-btn.is-checked {
+  color: var(--fill);
+}
+
+.count strong.is-big {
+  font-size: 72px;
+  line-height: 0.86;
+}
+
+.pill-text strong.is-urgent {
+  color: var(--urgent);
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 4px;
+}
+
+.section-head .section-title {
+  padding: 0;
+}
+
+.section-meta {
+  font-size: 11px;
+  color: var(--soft);
+}
+
+.settings-actions-row {
+  display: flex;
+  gap: 8px;
+}
+
+.btn-flat.danger {
+  color: var(--urgent);
+  background: var(--urgent-bg);
+}
+
+.btn-flat.danger:hover:not(:disabled) {
+  background: oklch(from var(--urgent-bg) l c h / 0.22);
+}
+
+.done-toggle {
+  border: 0;
+  background: transparent;
+  color: var(--soft);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.done-toggle:hover {
+  background: var(--row);
+  color: var(--text);
+}
+
 .t {
   min-width: 0;
   flex: 1;
