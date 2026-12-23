@@ -21,3 +21,5 @@ credentials*.json
 token*.json
 *.pem
 *.key
+DESIGN.md
+PHASE0.md
