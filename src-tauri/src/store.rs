@@ -82,6 +82,10 @@ pub struct AppState {
     pub agent_seen_at: i64,
     /// Windows notification when a run ends.
     pub notify_runs: bool,
+    /// Collapsed bar width in pixels before scaling.
+    pub pill_width: u32,
+    /// Collapsed bar scale in percent.
+    pub pill_scale: u32,
 }
 
 impl Default for AppState {
@@ -103,6 +107,8 @@ impl Default for AppState {
             auto_projects: true,
             agent_seen_at: 0,
             notify_runs: true,
+            pill_width: 256,
+            pill_scale: 100,
         }
     }
 }
@@ -121,6 +127,8 @@ pub struct AppSnapshot {
     pub widget_size: WidgetSize,
     pub hidden_sections: Vec<Section>,
     pub quota_tab: QuotaTab,
+    pub pill_width: u32,
+    pub pill_scale: u32,
 }
 
 pub struct ManagedState {
@@ -159,6 +167,8 @@ impl ManagedState {
             widget_size: state.widget_size,
             hidden_sections: state.hidden_sections,
             quota_tab: state.quota_tab,
+            pill_width: state.pill_width,
+            pill_scale: state.pill_scale,
         }
     }
 

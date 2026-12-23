@@ -1014,6 +1014,11 @@ fn set_widget_size(app: AppHandle, size: WidgetSize) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn set_pill_size(app: AppHandle, width: u32, scale: u32) -> Result<(), String> {
+    window::set_pill_size(&app, width, scale)
+}
+
+#[tauri::command]
 fn set_settings_open(app: AppHandle, open: bool) -> Result<(), String> {
     window::set_settings_open(&app, open)
 }
@@ -1239,6 +1244,7 @@ pub fn run() {
             set_notify_runs,
             set_widget_size,
             set_settings_open,
+            set_pill_size,
             set_section_visible,
             set_quota_tab,
             clear_link_feed,

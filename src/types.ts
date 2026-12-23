@@ -21,6 +21,8 @@ export interface AppSnapshot {
   widgetSize: WidgetSize;
   hiddenSections: Section[];
   quotaTab: QuotaTab;
+  pillWidth: number;
+  pillScale: number;
 }
 
 export type WidgetSize = "large" | "medium" | "small" | "mini";

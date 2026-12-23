@@ -11,6 +11,15 @@ pub const MINI_SIDE: f64 = 216.0;
 
 static SETTINGS_OPEN: AtomicBool = AtomicBool::new(false);
 
+const PILL_WIDTHS: std::ops::RangeInclusive<u32> = 180..=420;
+const PILL_SCALES: std::ops::RangeInclusive<u32> = 80..=150;
+
+fn pill_size(width: u32, scale: u32) -> LogicalSize<f64> {
+    let width = width.clamp(*PILL_WIDTHS.start(), *PILL_WIDTHS.end());
+    let scale = f64::from(scale.clamp(*PILL_SCALES.start(), *PILL_SCALES.end())) / 100.0;
+    LogicalSize::new(f64::from(width) * scale, PILL_HEIGHT * scale)
+}
+
 pub const EVENT_STATE_CHANGED: &str = "ciel://state-changed";
 pub const EVENT_OPEN_SETTINGS: &str = "ciel://open-settings";
 
@@ -46,11 +55,40 @@ fn current_size(window: &WebviewWindow) -> WidgetSize {
     shown_size(chosen, SETTINGS_OPEN.load(Ordering::Relaxed))
 }
 
+/// Window size for the current state, including the chosen collapsed bar size.
+fn frame(window: &WebviewWindow, collapsed: bool) -> LogicalSize<f64> {
+    match window.try_state::<ManagedState>() {
+        Some(state) if collapsed => {
+            let data = state.data.lock().expect("state mutex poisoned");
+            pill_size(data.pill_width, data.pill_scale)
+        }
+        _ => logical_size_for(collapsed, current_size(window)),
+    }
+}
+
+pub fn set_pill_size(app: &AppHandle, width: u32, scale: u32) -> Result<(), String> {
+    let state = app.state::<ManagedState>();
+    let collapsed = {
+        let mut data = state.data.lock().expect("state mutex poisoned");
+        data.pill_width = width.clamp(*PILL_WIDTHS.start(), *PILL_WIDTHS.end());
+        data.pill_scale = scale.clamp(*PILL_SCALES.start(), *PILL_SCALES.end());
+        data.collapsed
+    };
+    if collapsed {
+        if let Some(window) = main_window(app) {
+            resize_in_place(&window, collapsed)?;
+        }
+    }
+    state.save_now()?;
+    emit_state(app);
+    Ok(())
+}
+
 /// Resizes while keeping the corner nearest to the screen edge where it is, so growing and
 /// shrinking again leaves the widget in the same place.
 fn resize_in_place(window: &WebviewWindow, collapsed: bool) -> Result<(), String> {
     let before = (window.outer_position(), window.outer_size(), window.current_monitor());
-    let size = logical_size_for(collapsed, current_size(window));
+    let size = frame(window, collapsed);
     window
         .set_size(Size::Logical(size))
         .map_err(|e| format!("{}: {e}", crate::lang::tr("Không đổi được kích thước cửa sổ", "Could not resize the window")))?;
@@ -111,7 +149,7 @@ pub fn set_widget_size(app: &AppHandle, size: WidgetSize) -> Result<(), String> 
 }
 
 pub fn apply_window_geometry(window: &WebviewWindow, collapsed: bool, saved_pos: Option<WindowPos>) {
-    let size = logical_size_for(collapsed, current_size(window));
+    let size = frame(window, collapsed);
     let _ = window.set_size(Size::Logical(size));
 
     if let Some(pos) = saved_pos {
@@ -196,7 +234,7 @@ pub fn set_collapsed(app: &AppHandle, collapsed: bool) -> Result<bool, String> {
             .ok()
             .map(|p| WindowPos { x: p.x, y: p.y })
             .filter(|p| is_reasonable_position(*p));
-        let size = logical_size_for(collapsed, current_size(&window));
+        let size = frame(&window, collapsed);
         window
             .set_size(Size::Logical(size))
             .map_err(|e| format!("{}: {e}", crate::lang::tr("Không đổi được kích thước cửa sổ", "Could not resize the window")))?;
@@ -247,7 +285,7 @@ fn position_default_top_right(window: &WebviewWindow, collapsed: bool) {
     };
     let work = monitor.work_area();
     let scale = monitor.scale_factor();
-    let size = logical_size_for(collapsed, current_size(window));
+    let size = frame(window, collapsed);
     let win_w = (size.width * scale).round() as i32;
     let margin = (20.0 * scale).round() as i32;
     let x = work.position.x + work.size.width as i32 - win_w - margin;
@@ -261,7 +299,7 @@ fn clamp_to_visible_monitor(window: &WebviewWindow, pos: WindowPos, collapsed: b
         return pos;
     }
 
-    let size = logical_size_for(collapsed, current_size(window));
+    let size = frame(window, collapsed);
     let anchor = monitors
         .iter()
         .find(|m| {
@@ -319,5 +357,9 @@ mod tests {
         let pill = logical_size_for(true, WidgetSize::Small);
         assert!(pill.width < full.width);
         assert!(pill.height < 64.0);
+        let longer = pill_size(400, 100);
+        assert_eq!((longer.width, longer.height), (400.0, PILL_HEIGHT));
+        let clamped = pill_size(9999, 10);
+        assert_eq!(clamped.width, 420.0 * 0.8);
     }
 }

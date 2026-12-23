@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { SECTIONS, WIDGET_SIZES, type AppSnapshot, type Section, type WidgetSize } from "../types";
 import type { Strings } from "../i18n";
+import { PillSizeForm } from "./PillSizeForm";
 
 export function WidgetLayoutForm({ snapshot, t }: { snapshot: AppSnapshot; t: Strings }) {
   const sizeNames: Record<WidgetSize, string> = {
@@ -64,6 +65,8 @@ export function WidgetLayoutForm({ snapshot, t }: { snapshot: AppSnapshot; t: St
           </div>
         </div>
       )}
+
+      <PillSizeForm snapshot={snapshot} t={t} />
     </>
   );
 }

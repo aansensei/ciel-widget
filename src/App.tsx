@@ -86,6 +86,11 @@ function formatDateBadge(dateKey: string, t: Strings): { day: string; weekday: s
   return { day: String(parts[2]), weekday: t.shortDays[d.getDay()] ?? "" };
 }
 
+/** "1 days left" reads as "1 day left". Vietnamese units have no plural and pass through. */
+function countedUnit(count: number, unit: string): string {
+  return count === 1 ? unit.replace(/^(minute|hour|day)s /, "$1 ") : unit;
+}
+
 function formatRelative(dueAt: number, nowSecs: number, t: Strings): {
   big: string;
   unit: string;
@@ -98,7 +103,7 @@ function formatRelative(dueAt: number, nowSecs: number, t: Strings): {
     if (overdueHours < 48) {
       return {
         big: String(overdueHours),
-        unit: t.hoursOverdue,
+        unit: countedUnit(overdueHours, t.hoursOverdue),
         short: t.overdue,
         urgent: true,
       };
@@ -106,21 +111,21 @@ function formatRelative(dueAt: number, nowSecs: number, t: Strings): {
     const overdueDays = Math.round(overdueHours / 24);
     return {
       big: String(overdueDays),
-      unit: t.daysOverdue,
+      unit: countedUnit(overdueDays, t.daysOverdue),
       short: t.overdue,
       urgent: true,
     };
   }
   if (diff < 3600) {
     const mins = Math.max(1, Math.ceil(diff / 60));
-    return { big: String(mins), unit: t.minutesLeft, short: t.minutes(mins), urgent: true };
+    return { big: String(mins), unit: countedUnit(mins, t.minutesLeft), short: t.minutes(mins), urgent: true };
   }
   if (diff < 24 * 3600) {
     const hours = Math.max(1, Math.round(diff / 3600));
-    return { big: String(hours), unit: t.hoursLeft, short: t.hours(hours), urgent: true };
+    return { big: String(hours), unit: countedUnit(hours, t.hoursLeft), short: t.hours(hours), urgent: true };
   }
   const days = Math.round(diff / (24 * 3600));
-  return { big: String(days), unit: t.daysLeft, short: t.days_(days), urgent: false };
+  return { big: String(days), unit: countedUnit(days, t.daysLeft), short: t.days_(days), urgent: false };
 }
 
 function formatShortTime(ts: number | null): string {
@@ -885,7 +890,11 @@ export function App() {
     return (
       <>
         <CrystalDefs />
-        <div className="pill-shell" data-theme={snapshot.theme}>
+        <div
+          className="pill-shell"
+          data-theme={snapshot.theme}
+          style={{ width: snapshot.pillWidth, height: 56, zoom: snapshot.pillScale / 100 }}
+        >
           <div className="pill" data-tauri-drag-region>
             <CielLogo size={24} />
             <div className="pill-text" data-tauri-drag-region>
