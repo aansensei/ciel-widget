@@ -86,6 +86,8 @@ pub struct AppState {
     pub pill_width: u32,
     /// Collapsed bar scale in percent.
     pub pill_scale: u32,
+    /// The sky behind the header moves.
+    pub scene_motion: bool,
 }
 
 impl Default for AppState {
@@ -109,6 +111,7 @@ impl Default for AppState {
             notify_runs: true,
             pill_width: 256,
             pill_scale: 100,
+            scene_motion: true,
         }
     }
 }
@@ -129,6 +132,7 @@ pub struct AppSnapshot {
     pub quota_tab: QuotaTab,
     pub pill_width: u32,
     pub pill_scale: u32,
+    pub scene_motion: bool,
 }
 
 pub struct ManagedState {
@@ -169,6 +173,7 @@ impl ManagedState {
             quota_tab: state.quota_tab,
             pill_width: state.pill_width,
             pill_scale: state.pill_scale,
+            scene_motion: state.scene_motion,
         }
     }
 

@@ -23,6 +23,7 @@ export interface AppSnapshot {
   quotaTab: QuotaTab;
   pillWidth: number;
   pillScale: number;
+  sceneMotion: boolean;
 }
 
 export type WidgetSize = "large" | "medium" | "small" | "mini";

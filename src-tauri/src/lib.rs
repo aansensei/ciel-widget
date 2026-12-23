@@ -1014,6 +1014,18 @@ fn set_widget_size(app: AppHandle, size: WidgetSize) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn set_scene_motion(
+    app: AppHandle,
+    state: tauri::State<'_, ManagedState>,
+    enabled: bool,
+) -> Result<(), String> {
+    state.data.lock().expect("state mutex poisoned").scene_motion = enabled;
+    state.save_now()?;
+    window::emit_state(&app);
+    Ok(())
+}
+
+#[tauri::command]
 fn set_pill_size(
     app: AppHandle,
     width: u32,
@@ -1260,6 +1272,7 @@ pub fn run() {
             set_widget_size,
             set_settings_open,
             set_pill_size,
+            set_scene_motion,
             open_pill_drag,
             drag_window,
             set_section_visible,

@@ -364,7 +364,7 @@ export function App() {
   const handleHeroPointerMove = useCallback(
     (e: React.PointerEvent<HTMLElement>) => {
       const el = heroRef.current;
-      if (!el || scenePaused) return;
+      if (!el || scenePaused || snapshot?.sceneMotion === false) return;
       const rect = el.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) return;
       const px = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width) * 2 - 1));
@@ -378,7 +378,7 @@ export function App() {
         parallaxRafRef.current = null;
       });
     },
-    [scenePaused]
+    [scenePaused, snapshot?.sceneMotion]
   );
 
   const handleHeroPointerLeave = useCallback(() => {
@@ -1052,7 +1052,7 @@ export function App() {
           onPointerMove={handleHeroPointerMove}
           onPointerLeave={handleHeroPointerLeave}
         >
-          <HeroScene paused={scenePaused} />
+          <HeroScene paused={scenePaused || !snapshot.sceneMotion} />
           <div className="bar" data-window-drag>
             <div className="bar-brand">
               <CielLogo size={20} />

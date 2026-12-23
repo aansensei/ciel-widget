@@ -67,6 +67,23 @@ export function WidgetLayoutForm({ snapshot, t }: { snapshot: AppSnapshot; t: St
       )}
 
       <PillSizeForm snapshot={snapshot} t={t} />
+
+      <div className="card">
+        <div className="toggle-row">
+          <div className="t">
+            <p>{t.sceneMotion}</p>
+            <small>{t.sceneMotionHint}</small>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={snapshot.sceneMotion}
+            aria-label={t.sceneMotion}
+            className={`switch ${snapshot.sceneMotion ? "is-on" : ""}`}
+            onClick={() => void invoke("set_scene_motion", { enabled: !snapshot.sceneMotion })}
+          />
+        </div>
+      </div>
     </>
   );
 }

@@ -16,6 +16,9 @@ A Windows desktop widget for lazy people: your Canvas deadlines, the work you le
 * Tray icon, global hotkey, a collapsed bar you resize by dragging its edges or with sliders, always on top, start with Windows, dark and light themes.
 
 The default hotkey is `Ctrl+Alt+Space`. If another app already owns it, Ciel falls back to `Ctrl+Alt+C` and shows the active one on the main screen.
+
+The animated background has its own switch in **Settings > Display**. It only draws on the expanded widget, so collapsing Ciel stops it too.
+
 ## Install
 
 You need Windows 10 or 11. Node.js and Rust are not needed.
