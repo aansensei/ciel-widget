@@ -49,6 +49,7 @@ export interface AgentsView {
   claudeHook: boolean;
   antigravityHook: boolean;
   autoProjects: boolean;
+  notifyRuns: boolean;
 }
 
 export type DeadlineKind = "assignment" | "event";

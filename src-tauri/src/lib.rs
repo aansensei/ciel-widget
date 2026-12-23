@@ -41,6 +41,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_global_shortcut::ShortcutState;
+use tauri_plugin_notification::NotificationExt;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -55,6 +56,7 @@ pub const EVENT_PROJECTS_CHANGED: &str = "ciel://projects-changed";
 pub const EVENT_AGENTS_CHANGED: &str = "ciel://agents-changed";
 const AGENT_POLL_SECS: u64 = 5;
 const MAX_DISMISSED_AGENTS: usize = 200;
+const MAX_NOTICES_AT_ONCE: usize = 3;
 const REFRESH_INTERVAL_SECS: u64 = 30 * 60;
 const QUOTA_REFRESH_INTERVAL_SECS: u64 = 10 * 60;
 const CLAUDE_QUOTA_FILE: &str = "claude-quota.json";
@@ -866,10 +868,23 @@ async fn delete_gcal_event(
     .await
 }
 
-#[derive(Default)]
 pub struct AgentStore {
     codex: Mutex<CodexCache>,
     last: Mutex<Option<AgentsView>>,
+    /// Keys of runs already announced since launch.
+    announced: Mutex<HashSet<String>>,
+    launched_at: i64,
+}
+
+impl Default for AgentStore {
+    fn default() -> Self {
+        Self {
+            codex: Mutex::default(),
+            last: Mutex::default(),
+            announced: Mutex::default(),
+            launched_at: Utc::now().timestamp(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
@@ -879,6 +894,7 @@ pub struct AgentsView {
     claude_hook: bool,
     antigravity_hook: bool,
     auto_projects: bool,
+    notify_runs: bool,
 }
 
 fn agents_view(app: &AppHandle) -> AgentsView {
@@ -886,7 +902,7 @@ fn agents_view(app: &AppHandle) -> AgentsView {
     let events = agents::all_events(&mut store.codex.lock().expect("codex cache poisoned"));
     let state = app.state::<ManagedState>();
 
-    let (dismissed, auto_projects, logged) = {
+    let (dismissed, auto_projects, notify_runs, logged) = {
         let mut data = state.data.lock().expect("state mutex poisoned");
         let data = &mut *data;
         let logged = data.auto_projects
@@ -896,7 +912,7 @@ fn agents_view(app: &AppHandle) -> AgentsView {
                 &mut data.agent_seen_at,
                 projects::accepts_work_folder,
             );
-        (data.dismissed_agents.clone(), data.auto_projects, logged)
+        (data.dismissed_agents.clone(), data.auto_projects, data.notify_runs, logged)
     };
     if logged {
         let _ = state.save_now();
@@ -908,12 +924,32 @@ fn agents_view(app: &AppHandle) -> AgentsView {
         claude_hook: agents::hook_installed(AgentSource::Claude),
         antigravity_hook: agents::hook_installed(AgentSource::Antigravity),
         auto_projects,
+        notify_runs,
+    }
+}
+
+/// Shows a Windows notification for each run that ended while Ciel was running.
+fn announce_runs(app: &AppHandle, view: &AgentsView) {
+    let store = app.state::<AgentStore>();
+    let fresh = agents::take_new(
+        &view.events,
+        store.launched_at,
+        &mut store.announced.lock().expect("agents poisoned"),
+    );
+    // Turning the switch back on must not replay what ended in between.
+    if !view.notify_runs {
+        return;
+    }
+    for event in fresh.into_iter().take(MAX_NOTICES_AT_ONCE) {
+        let (title, body) = agents::notice(event);
+        let _ = app.notification().builder().title(title).body(body).show();
     }
 }
 
 /// Emits only when something changed since the last look.
 fn publish_agents(app: &AppHandle) -> AgentsView {
     let view = agents_view(app);
+    announce_runs(app, &view);
     let store = app.state::<AgentStore>();
     let mut last = store.last.lock().expect("agents poisoned");
     if last.as_ref() != Some(&view) {
@@ -941,6 +977,17 @@ fn set_auto_projects(
     enabled: bool,
 ) -> Result<AgentsView, String> {
     state.data.lock().expect("state mutex poisoned").auto_projects = enabled;
+    state.save_now()?;
+    Ok(publish_agents(&app))
+}
+
+#[tauri::command]
+fn set_notify_runs(
+    app: AppHandle,
+    state: tauri::State<'_, ManagedState>,
+    enabled: bool,
+) -> Result<AgentsView, String> {
+    state.data.lock().expect("state mutex poisoned").notify_runs = enabled;
     state.save_now()?;
     Ok(publish_agents(&app))
 }
@@ -1039,6 +1086,7 @@ pub fn run() {
                 window::show_and_focus(&win);
             }
         }))
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             None,
@@ -1188,6 +1236,7 @@ pub fn run() {
             set_agent_hook,
             dismiss_agents,
             set_auto_projects,
+            set_notify_runs,
             set_widget_size,
             set_settings_open,
             set_section_visible,

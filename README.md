@@ -32,6 +32,7 @@ If Claude Code is signed in with an API key instead, Ciel can only read the numb
 
 * **Claude Code and Antigravity:** turn them on in Settings. Ciel adds a Stop hook to that tool's own settings file and keeps a copy of the previous file beside it. Turning it off removes only Ciel's entry.
 * **Codex:** nothing to set up, Ciel reads its local session files.
+* Each run that ends while Ciel is running also raises a Windows notification. The switch is in Settings.
 * The folder an agent worked in is added to work in progress, with the first line of its closing message. A next step you typed yourself always wins, and the switch is in Settings.
 * The folder path, the outcome, the time and that one line are kept on this PC only. Lines that look like keys or calendar links are skipped.
 * ChatGPT on the web has no way to report, so it is not covered.

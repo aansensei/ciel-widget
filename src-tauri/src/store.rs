@@ -80,6 +80,8 @@ pub struct AppState {
     pub auto_projects: bool,
     /// Unix seconds of the newest run already put on the list.
     pub agent_seen_at: i64,
+    /// Windows notification when a run ends.
+    pub notify_runs: bool,
 }
 
 impl Default for AppState {
@@ -100,6 +102,7 @@ impl Default for AppState {
             quota_tab: QuotaTab::Hourly,
             auto_projects: true,
             agent_seen_at: 0,
+            notify_runs: true,
         }
     }
 }

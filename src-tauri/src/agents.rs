@@ -8,7 +8,7 @@
 use chrono::DateTime;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -259,6 +259,47 @@ pub fn load_hook_events(dir: &Path, now: i64) -> Vec<AgentEvent> {
         events.push(event);
     }
     events
+}
+
+/// Runs that ended after `since` and have not been announced yet.
+pub fn take_new<'a>(
+    events: &'a [AgentEvent],
+    since: i64,
+    seen: &mut HashSet<String>,
+) -> Vec<&'a AgentEvent> {
+    events
+        .iter()
+        .filter(|e| e.at >= since && seen.insert(e.key.clone()))
+        .collect()
+}
+
+/// Title and body of the Windows notification for a run.
+pub fn notice(event: &AgentEvent) -> (String, String) {
+    use crate::lang::tr;
+    let tool = match event.source {
+        AgentSource::Claude => "Claude",
+        AgentSource::Codex => "Codex",
+        AgentSource::Antigravity => "Antigravity",
+    };
+    let status = match event.outcome {
+        AgentOutcome::Done => tr("xong rồi", "finished"),
+        AgentOutcome::Waiting => tr("đang chờ bạn", "is waiting for you"),
+        AgentOutcome::Failed if event.detail.as_deref() == Some("rate_limit") => {
+            tr("hết hạn mức", "hit the usage limit")
+        }
+        AgentOutcome::Failed => tr("bị lỗi", "failed"),
+    };
+    let title = if event.project.is_empty() {
+        tool.to_string()
+    } else {
+        event.project.clone()
+    };
+    let mut body = format!("{tool}, {status}");
+    if let Some(note) = &event.note {
+        body.push('\n');
+        body.push_str(note);
+    }
+    (title, body)
 }
 
 /// Time and closing line of the last finished turn, or None while a turn is still running
@@ -571,6 +612,20 @@ mod tests {
         let running = format!("{finished}\n{}", line("task_started", "2026-12-22T04:00:00Z"));
         assert_eq!(parse_codex_tail(&running), None);
         assert_eq!(parse_codex_tail("no events"), None);
+    }
+
+    #[test]
+    fn each_new_run_is_announced_once() {
+        let event = |session: &str, at| {
+            AgentEvent::new(AgentSource::Codex, AgentOutcome::Done, "a/site", session, at, None)
+        };
+        let events = vec![event("before-launch", 10), event("after", 30)];
+        let mut seen = HashSet::new();
+        let first = take_new(&events, 20, &mut seen);
+        assert_eq!(first.len(), 1);
+        assert_eq!(notice(first[0]).0, "site");
+        assert!(notice(first[0]).1.starts_with("Codex, "));
+        assert!(take_new(&events, 20, &mut seen).is_empty());
     }
 
     #[test]

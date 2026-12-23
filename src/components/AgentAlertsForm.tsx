@@ -47,6 +47,24 @@ export function AgentAlertsForm({ agents, t }: { agents: AgentsView; t: Strings 
         </div>
         <div className="toggle-row">
           <div className="t">
+            <p>{t.notifyToast}</p>
+            <small>{t.notifyToastHint}</small>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={agents.notifyRuns}
+            aria-label={t.notifyToast}
+            className={`switch ${agents.notifyRuns ? "is-on" : ""}`}
+            onClick={() =>
+              void invoke("set_notify_runs", { enabled: !agents.notifyRuns }).catch((err) =>
+                setError(String(err)),
+              )
+            }
+          />
+        </div>
+        <div className="toggle-row">
+          <div className="t">
             <p>{t.autoProjects}</p>
             <small>{t.autoProjectsHint}</small>
           </div>
