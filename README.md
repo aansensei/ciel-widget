@@ -2,7 +2,7 @@
 
 A Windows desktop widget for lazy people: your Canvas deadlines, the work you left unfinished, your AI quota, and one **What now?** button that picks a single thing and opens what you need to do it.
 
-<img src="docs/ciel.jpg" alt="The Ciel widget: a lapis sky with floating crystals, upcoming work, and quota bars" width="360">
+<img src="docs/ciel.jpg" alt="The Ciel widget with sample data: a COMP SCI 537 project due in one day, upcoming work, and quota bars" width="360">
 
 ## Features
 
@@ -11,12 +11,34 @@ A Windows desktop widget for lazy people: your Canvas deadlines, the work you le
 * **What now?** ranks overdue and near deadlines first, then your most recently edited project, and suggests the AI tool with the most quota left.
 * **AI quota** for Codex, Antigravity and Claude Code. Hourly and weekly tabs with reset times.
 * **Finished runs.** Shows when Claude Code, Codex or Antigravity finish, fail or wait for you.
-* **Three sizes.** Large, medium or small, and you pick which parts are shown.
+* **Four sizes.** Large, medium or small, where you pick which parts are shown, and a tiny square with only the AI quota rings.
 * **English and Vietnamese**, switchable in Settings.
-* Tray icon, global hotkey, collapsed pill mode, always on top, start with Windows, dark and light themes.
+* Tray icon, global hotkey, a collapsed bar whose width and scale you set with sliders, always on top, start with Windows, dark and light themes.
 
 The default hotkey is `Ctrl+Alt+Space`. If another app already owns it, Ciel falls back to `Ctrl+Alt+C` and shows the active one on the main screen.
-* Four sizes. The tiny one is a square widget with only the AI quota rings.
+## Install
+
+You need Windows 10 or 11. Node.js and Rust are not needed.
+
+1. Download `Ciel_0.1.0_x64-setup.exe` from the [Releases page](https://github.com/aansensei/ciel-widget/releases/latest).
+2. Run it. The installer is not code signed, so Windows SmartScreen may warn you: choose **More info**, then **Run anyway**, only if you trust where the file came from.
+3. Open **Ciel** from the Start menu. It appears as a widget near the top right of the screen.
+
+The installer sets up the WebView2 runtime if your PC does not have it yet.
+
+## First run
+
+Ciel starts in Vietnamese. For English, click the gear, stay on the **Chung** tab and pick **English**.
+
+* **Canvas deadlines:** in Canvas open **Calendar**, click **Calendar Feed** and copy the link. Paste it in **Settings > Calendar > Canvas**. Treat the link like a password.
+* **Work in progress:** drag a project folder onto the widget. Commit information needs [Git](https://git-scm.com/download/win).
+* **AI quota:** install and sign in to the tools you use (see [Quota sources](#quota-sources)). Tools you do not have stay empty.
+* **Run alerts:** in **Settings > AI**, turn on Claude Code or Antigravity. Codex needs no setup.
+* **Bring it back:** after hiding it, use the tray icon or the global hotkey.
+
+## Uninstall
+
+First turn off **Start with Windows** and the run alert switches in Settings, so nothing keeps pointing at the removed app. Then quit Ciel and remove it in **Windows Settings > Apps > Installed apps**.
 
 ## Quota sources
 
@@ -36,12 +58,6 @@ If Claude Code is signed in with an API key instead, Ciel can only read the numb
 * The folder an agent worked in is added to work in progress, with the first line of its closing message. A next step you typed yourself always wins, and the switch is in Settings.
 * The folder path, the outcome, the time and that one line are kept on this PC only. Lines that look like keys or calendar links are skipped.
 * ChatGPT on the web has no way to report, so it is not covered.
-
-## Install
-
-Run `Ciel_0.1.0_x64-setup.exe`. The installer is not code signed, so Windows SmartScreen may warn you: choose **More info**, then **Run anyway**, if you built it yourself or trust where it came from.
-
-The installed app is a native Rust binary using the WebView2 runtime that ships with Windows 11. Node.js is not needed to run it.
 
 ## Build from source
 
