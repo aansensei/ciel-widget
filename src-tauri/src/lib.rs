@@ -1014,8 +1014,14 @@ fn set_widget_size(app: AppHandle, size: WidgetSize) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn set_pill_size(app: AppHandle, width: u32, scale: u32) -> Result<(), String> {
-    window::set_pill_size(&app, width, scale)
+fn set_pill_size(
+    app: AppHandle,
+    width: u32,
+    scale: u32,
+    keep_right: Option<bool>,
+    persist: Option<bool>,
+) -> Result<(), String> {
+    window::set_pill_size(&app, width, scale, keep_right, persist.unwrap_or(true))
 }
 
 #[tauri::command]

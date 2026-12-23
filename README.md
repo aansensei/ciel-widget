@@ -13,7 +13,7 @@ A Windows desktop widget for lazy people: your Canvas deadlines, the work you le
 * **Finished runs.** Shows when Claude Code, Codex or Antigravity finish, fail or wait for you.
 * **Four sizes.** Large, medium or small, where you pick which parts are shown, and a tiny square with only the AI quota rings.
 * **English and Vietnamese**, switchable in Settings.
-* Tray icon, global hotkey, a collapsed bar whose width and scale you set with sliders, always on top, start with Windows, dark and light themes.
+* Tray icon, global hotkey, a collapsed bar you resize by dragging its edges or with sliders, always on top, start with Windows, dark and light themes.
 
 The default hotkey is `Ctrl+Alt+Space`. If another app already owns it, Ciel falls back to `Ctrl+Alt+C` and shows the active one on the main screen.
 ## Install
@@ -111,7 +111,3 @@ On iPhone open Calendar, Calendars, tap the i next to an iCloud calendar, turn o
 * Ciel reads no tokens or cookies from Claude, Codex or Antigravity.
 * `git` runs with an argument list, not a shell string. Only `https://` links are opened.
 * Calendar text is always rendered as plain text.
-
-## More
-
-Design direction is in [DESIGN.md](DESIGN.md) and the data source experiments are in [PHASE0.md](PHASE0.md) (both in Vietnamese).

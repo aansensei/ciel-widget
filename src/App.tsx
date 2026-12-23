@@ -26,6 +26,7 @@ import { CielLogo, CrystalDefs, HeroScene } from "./components/CrystalArt";
 import { AgentsSection } from "./components/AgentsSection";
 import { agentName, agentStatus, AGENT_NAMES } from "./components/agentText";
 import { GcalEventForm, type GcalFormValues } from "./components/GcalEventForm";
+import { PillGrips } from "./components/PillGrips";
 import { MiniWidget } from "./components/MiniWidget";
 import { WindowControls } from "./components/WindowControls";
 import { QuitDialog } from "./components/QuitDialog";
@@ -895,6 +896,7 @@ export function App() {
           data-theme={snapshot.theme}
           style={{ width: snapshot.pillWidth, height: 56, zoom: snapshot.pillScale / 100 }}
         >
+          <PillGrips width={snapshot.pillWidth} scale={snapshot.pillScale} t={t} />
           <div className="pill" data-tauri-drag-region>
             <CielLogo size={24} />
             <div className="pill-text" data-tauri-drag-region>

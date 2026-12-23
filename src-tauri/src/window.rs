@@ -66,7 +66,15 @@ fn frame(window: &WebviewWindow, collapsed: bool) -> LogicalSize<f64> {
     }
 }
 
-pub fn set_pill_size(app: &AppHandle, width: u32, scale: u32) -> Result<(), String> {
+/// `keep_right` names the edge that stays put while an edge of the bar is being dragged.
+/// `persist` is off for the steps of a drag and on when it ends.
+pub fn set_pill_size(
+    app: &AppHandle,
+    width: u32,
+    scale: u32,
+    keep_right: Option<bool>,
+    persist: bool,
+) -> Result<(), String> {
     let state = app.state::<ManagedState>();
     let collapsed = {
         let mut data = state.data.lock().expect("state mutex poisoned");
@@ -76,11 +84,34 @@ pub fn set_pill_size(app: &AppHandle, width: u32, scale: u32) -> Result<(), Stri
     };
     if collapsed {
         if let Some(window) = main_window(app) {
-            resize_in_place(&window, collapsed)?;
+            match keep_right {
+                Some(keep_right) => resize_from_edge(&window, keep_right)?,
+                None => resize_in_place(&window, collapsed)?,
+            }
+            if persist {
+                capture_current_position(&window, &state);
+            }
         }
     }
-    state.save_now()?;
+    if persist {
+        state.save_now()?;
+    }
     emit_state(app);
+    Ok(())
+}
+
+fn resize_from_edge(window: &WebviewWindow, keep_right: bool) -> Result<(), String> {
+    let before = (window.outer_position(), window.outer_size(), window.scale_factor());
+    let size = frame(window, true);
+    window
+        .set_size(Size::Logical(size))
+        .map_err(|e| format!("{}: {e}", crate::lang::tr("Không đổi được kích thước cửa sổ", "Could not resize the window")))?;
+    let (Ok(pos), Ok(old), Ok(factor)) = before else {
+        return Ok(());
+    };
+    let new_w = (size.width * factor).round() as i32;
+    let x = if keep_right { pos.x + old.width as i32 - new_w } else { pos.x };
+    let _ = window.set_position(PhysicalPosition::new(x, pos.y));
     Ok(())
 }
 
