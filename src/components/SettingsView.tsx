@@ -151,11 +151,11 @@ export function SettingsView({
 
   return (
     <main className="widget" data-theme={snapshot.theme} data-size={snapshot.widgetSize}>
-      <header className="settings-head" data-tauri-drag-region>
+      <header className="settings-head" data-window-drag>
         <button type="button" className="icon-btn" aria-label={t.back} title={t.back} onClick={onBack}>
           <ArrowLeft size={16} strokeWidth={1.85} />
         </button>
-        <h1 data-tauri-drag-region>{t.settings}</h1>
+        <h1 data-window-drag>{t.settings}</h1>
         {windowControls}
       </header>
 

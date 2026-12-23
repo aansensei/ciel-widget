@@ -26,7 +26,7 @@ import { CielLogo, CrystalDefs, HeroScene } from "./components/CrystalArt";
 import { AgentsSection } from "./components/AgentsSection";
 import { agentName, agentStatus, AGENT_NAMES } from "./components/agentText";
 import { GcalEventForm, type GcalFormValues } from "./components/GcalEventForm";
-import { PillGrips } from "./components/PillGrips";
+import { PillGrips, type PillPreview } from "./components/PillGrips";
 import { MiniWidget } from "./components/MiniWidget";
 import { WindowControls } from "./components/WindowControls";
 import { QuitDialog } from "./components/QuitDialog";
@@ -343,6 +343,7 @@ export function App() {
   const [refreshingQuotas, setRefreshingQuotas] = useState(false);
   const [view, setView] = useState<"home" | "settings">("home");
   const [confirmQuit, setConfirmQuit] = useState(false);
+  const [pillPreview, setPillPreview] = useState<PillPreview | null>(null);
   const [scenePaused, setScenePaused] = useState(() =>
     typeof document !== "undefined" ? document.hidden : false
   );
@@ -888,37 +889,59 @@ export function App() {
   const latestRun = shows("agents") ? agents.events[0] : undefined;
 
   if (snapshot.collapsed) {
+    const pillWidth = pillPreview?.width ?? snapshot.pillWidth;
+    const pillScale = pillPreview?.scale ?? snapshot.pillScale;
     return (
       <>
         <CrystalDefs />
         <div
           className="pill-shell"
           data-theme={snapshot.theme}
-          style={{ width: snapshot.pillWidth, height: 56, zoom: snapshot.pillScale / 100 }}
+          style={{
+            width: pillWidth,
+            height: 56,
+            zoom: pillScale / 100,
+            marginLeft: pillPreview?.keepRight ? "auto" : undefined,
+          }}
         >
-          <PillGrips width={snapshot.pillWidth} scale={snapshot.pillScale} t={t} />
-          <div className="pill" data-tauri-drag-region>
+          <PillGrips width={snapshot.pillWidth} scale={snapshot.pillScale} onPreview={setPillPreview} />
+          <div
+            className="pill"
+            data-window-drag="deep"
+            onPointerDown={(e) => {
+              if (e.button === 0 && !(e.target as Element).closest("button")) {
+                e.currentTarget.classList.add("is-held");
+              }
+            }}
+            // The window move swallows the release, so the next pointer move ends the effect.
+            onPointerMove={(e) => {
+              if (e.buttons === 0) e.currentTarget.classList.remove("is-held");
+            }}
+            onPointerUp={(e) => e.currentTarget.classList.remove("is-held")}
+          >
             <CielLogo size={24} />
-            <div className="pill-text" data-tauri-drag-region>
-              {latestRun ? (
-                <>
-                  <span>{latestRun.project || agentName(latestRun.source)}</span>
-                  <small>
-                    {agentName(latestRun.source)}, {agentStatus(latestRun, t)}
-                  </small>
-                </>
-              ) : (
-                <>
-                  <span>{heroAction ? heroAction.title : "Ciel"}</span>
-                  {heroRel ? (
-                    <strong className={heroRel.urgent ? "is-urgent" : ""}>{heroRel.short}</strong>
-                  ) : heroAction ? (
-                    <small>{t.inProgressLower}</small>
-                  ) : (
-                    <small>{t.noDeadline}</small>
-                  )}
-                </>
-              )}
+            <div className="pill-text">
+              <div className="pill-lines">
+                {latestRun ? (
+                  <>
+                    <span>{latestRun.project || agentName(latestRun.source)}</span>
+                    <small>
+                      {agentName(latestRun.source)}, {agentStatus(latestRun, t)}
+                    </small>
+                  </>
+                ) : (
+                  <>
+                    <span>{heroAction ? heroAction.title : "Ciel"}</span>
+                    {heroRel ? (
+                      <strong className={heroRel.urgent ? "is-urgent" : ""}>{heroRel.short}</strong>
+                    ) : heroAction ? (
+                      <small>{t.inProgressLower}</small>
+                    ) : (
+                      <small>{t.noDeadline}</small>
+                    )}
+                  </>
+                )}
+              </div>
             </div>
             <button
               type="button"
@@ -1025,12 +1048,12 @@ export function App() {
         <header
           ref={heroRef}
           className="hero"
-          data-tauri-drag-region
+          data-window-drag
           onPointerMove={handleHeroPointerMove}
           onPointerLeave={handleHeroPointerLeave}
         >
           <HeroScene paused={scenePaused} />
-          <div className="bar" data-tauri-drag-region>
+          <div className="bar" data-window-drag>
             <div className="bar-brand">
               <CielLogo size={20} />
               <b>Ciel</b>

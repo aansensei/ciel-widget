@@ -66,14 +66,12 @@ fn frame(window: &WebviewWindow, collapsed: bool) -> LogicalSize<f64> {
     }
 }
 
-/// `keep_right` names the edge that stays put while an edge of the bar is being dragged.
-/// `persist` is off for the steps of a drag and on when it ends.
+/// `keep_right` names the edge that stays put when the size comes from dragging an edge.
 pub fn set_pill_size(
     app: &AppHandle,
     width: u32,
     scale: u32,
     keep_right: Option<bool>,
-    persist: bool,
 ) -> Result<(), String> {
     let state = app.state::<ManagedState>();
     let collapsed = {
@@ -85,34 +83,118 @@ pub fn set_pill_size(
     if collapsed {
         if let Some(window) = main_window(app) {
             match keep_right {
-                Some(keep_right) => resize_from_edge(&window, keep_right)?,
+                Some(keep_right) => resize_from_edge(&window, keep_right, frame(&window, collapsed))?,
                 None => resize_in_place(&window, collapsed)?,
             }
-            if persist {
-                capture_current_position(&window, &state);
-            }
+            capture_current_position(&window, &state);
         }
     }
-    if persist {
-        state.save_now()?;
-    }
+    state.save_now()?;
     emit_state(app);
     Ok(())
 }
 
-fn resize_from_edge(window: &WebviewWindow, keep_right: bool) -> Result<(), String> {
-    let before = (window.outer_position(), window.outer_size(), window.scale_factor());
-    let size = frame(window, true);
-    window
-        .set_size(Size::Logical(size))
-        .map_err(|e| format!("{}: {e}", crate::lang::tr("Không đổi được kích thước cửa sổ", "Could not resize the window")))?;
-    let (Ok(pos), Ok(old), Ok(factor)) = before else {
-        return Ok(());
-    };
+/// Gives the pill room to grow while an edge is dragged. The extra area is transparent,
+/// so the pill can follow the pointer without the window changing on every step.
+pub fn open_pill_drag(app: &AppHandle, keep_right: bool) -> Result<(), String> {
+    match main_window(app) {
+        Some(window) => {
+            let largest = pill_size(*PILL_WIDTHS.end(), *PILL_SCALES.end());
+            resize_from_edge(&window, keep_right, largest)
+        }
+        None => Ok(()),
+    }
+}
+
+fn resize_from_edge(window: &WebviewWindow, keep_right: bool, size: LogicalSize<f64>) -> Result<(), String> {
+    let failed = |e: String| format!("{}: {e}", crate::lang::tr("Không đổi được kích thước cửa sổ", "Could not resize the window"));
+    let pos = window.outer_position().map_err(|e| failed(e.to_string()))?;
+    let old = window.outer_size().map_err(|e| failed(e.to_string()))?;
+    let factor = window.scale_factor().map_err(|e| failed(e.to_string()))?;
     let new_w = (size.width * factor).round() as i32;
+    let new_h = (size.height * factor).round() as i32;
     let x = if keep_right { pos.x + old.width as i32 - new_w } else { pos.x };
-    let _ = window.set_position(PhysicalPosition::new(x, pos.y));
+    set_bounds(window, x, pos.y, new_w, new_h).map_err(failed)
+}
+
+/// Moves the window with the pointer for as long as the primary button is held.
+#[cfg(windows)]
+pub fn follow_pointer(app: &AppHandle) -> Result<(), String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetCursorPos, GetSystemMetrics, SetWindowPos, SM_SWAPBUTTON, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+    };
+
+    static DRAGGING: AtomicBool = AtomicBool::new(false);
+
+    let Some(window) = main_window(app) else { return Ok(()) };
+    let origin = window.outer_position().map_err(|e| e.to_string())?;
+    let hwnd = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+    let mut start = POINT { x: 0, y: 0 };
+    if unsafe { GetCursorPos(&mut start) } == 0 || DRAGGING.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    // GetAsyncKeyState reads the physical buttons, so a left handed mouse reports the right one.
+    let button = if unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0 { VK_RBUTTON } else { VK_LBUTTON };
+    std::thread::spawn(move || {
+        let mut last = (origin.x, origin.y);
+        while unsafe { GetAsyncKeyState(button as i32) } < 0 {
+            let mut now = POINT { x: 0, y: 0 };
+            if unsafe { GetCursorPos(&mut now) } != 0 {
+                let next = (origin.x + now.x - start.x, origin.y + now.y - start.y);
+                if next != last {
+                    last = next;
+                    unsafe {
+                        SetWindowPos(
+                            hwnd as _,
+                            std::ptr::null_mut(),
+                            next.0,
+                            next.1,
+                            0,
+                            0,
+                            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                        )
+                    };
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(8));
+        }
+        DRAGGING.store(false, Ordering::SeqCst);
+    });
     Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn follow_pointer(app: &AppHandle) -> Result<(), String> {
+    match main_window(app) {
+        Some(window) => window.start_dragging().map_err(|e| e.to_string()),
+        None => Ok(()),
+    }
+}
+
+/// Moves and resizes in one step. Doing it in two makes the pill jump while its left edge is dragged.
+#[cfg(windows)]
+fn set_bounds(window: &WebviewWindow, x: i32, y: i32, width: i32, height: i32) -> Result<(), String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER};
+    let hwnd = window.hwnd().map_err(|e| e.to_string())?;
+    // The window has no frame or shadow, so its outer and inner sizes are the same.
+    let done = unsafe {
+        SetWindowPos(hwnd.0 as _, std::ptr::null_mut(), x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE)
+    };
+    if done == 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn set_bounds(window: &WebviewWindow, x: i32, y: i32, width: i32, height: i32) -> Result<(), String> {
+    window
+        .set_size(Size::Physical(tauri::PhysicalSize::new(width as u32, height as u32)))
+        .map_err(|e| e.to_string())?;
+    window.set_position(PhysicalPosition::new(x, y)).map_err(|e| e.to_string())
 }
 
 /// Resizes while keeping the corner nearest to the screen edge where it is, so growing and

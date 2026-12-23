@@ -1,71 +1,54 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useRef, type PointerEvent } from "react";
-import type { Strings } from "../i18n";
 
 type Edge = "left" | "right" | "bottom";
 
 const EDGES: Edge[] = ["left", "right", "bottom"];
 const BAR_HEIGHT = 56;
 
+/** Size shown while an edge is held, before the window is fitted to it. */
+export interface PillPreview {
+  width: number;
+  scale: number;
+  keepRight: boolean;
+}
+
 interface Drag {
   edge: Edge;
   x: number;
   y: number;
-  width: number;
-  scale: number;
-  nextWidth: number;
-  nextScale: number;
-  moved: boolean;
+  from: PillPreview;
+  to: PillPreview;
+  room: Promise<unknown>;
 }
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, Math.round(value)));
 }
 
-/** Handles on the collapsed bar: the sides set its width, the bottom sets its scale. */
-export function PillGrips({ width, scale, t }: { width: number; scale: number; t: Strings }) {
-  const drag = useRef<Drag | null>(null);
-  const busy = useRef(false);
-  const pending = useRef(false);
+interface PillGripsProps {
+  width: number;
+  scale: number;
+  onPreview: (preview: PillPreview | null) => void;
+}
 
-  // One resize at a time, always with the newest values.
-  const send = async (persist: boolean) => {
-    const d = drag.current;
-    if (!d) return;
-    if (busy.current && !persist) {
-      pending.current = true;
-      return;
-    }
-    busy.current = true;
-    try {
-      await invoke("set_pill_size", {
-        width: d.nextWidth,
-        scale: d.nextScale,
-        keepRight: d.edge === "left",
-        persist,
-      });
-    } catch {
-      // The state event keeps the bar in step with the window
-    }
-    busy.current = false;
-    if (pending.current && drag.current) {
-      pending.current = false;
-      void send(false);
-    }
-  };
+/** Handles on the collapsed bar: the sides set its width, the bottom sets its scale. */
+export function PillGrips({ width, scale, onPreview }: PillGripsProps) {
+  const drag = useRef<Drag | null>(null);
 
   const start = (edge: Edge) => (e: PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || drag.current) return;
     e.currentTarget.setPointerCapture(e.pointerId);
+    const from = { width, scale, keepRight: edge === "left" };
+    // The preview comes first so the pill is already held to the right edge when the window grows.
+    onPreview(from);
     drag.current = {
       edge,
       x: e.screenX,
       y: e.screenY,
-      width,
-      scale,
-      nextWidth: width,
-      nextScale: scale,
-      moved: false,
+      from,
+      to: from,
+      room: invoke("open_pill_drag", { keepRight: from.keepRight }).catch(() => {}),
     };
   };
 
@@ -73,20 +56,27 @@ export function PillGrips({ width, scale, t }: { width: number; scale: number; t
     const d = drag.current;
     if (!d) return;
     if (d.edge === "bottom") {
-      d.nextScale = clamp(d.scale + ((e.screenY - d.y) / BAR_HEIGHT) * 100, 80, 150);
+      const next = d.from.scale + ((e.screenY - d.y) / BAR_HEIGHT) * 100;
+      d.to = { ...d.from, scale: clamp(next, 80, 150) };
     } else {
-      const delta = (e.screenX - d.x) / (d.scale / 100);
-      d.nextWidth = clamp(d.width + (d.edge === "right" ? delta : -delta), 180, 420);
+      const delta = (e.screenX - d.x) / (d.from.scale / 100);
+      const next = d.from.width + (d.edge === "right" ? delta : -delta);
+      d.to = { ...d.from, width: clamp(next, 180, 420) };
     }
-    d.moved = true;
-    void send(false);
+    onPreview(d.to);
   };
 
-  const end = () => {
-    if (!drag.current) return;
-    pending.current = false;
-    if (drag.current.moved) void send(true);
+  const end = async () => {
+    const d = drag.current;
+    if (!d) return;
     drag.current = null;
+    await d.room;
+    try {
+      await invoke("set_pill_size", { ...d.to });
+    } catch {
+      // The state event keeps the bar in step with the window
+    }
+    onPreview(null);
   };
 
   return (
@@ -95,11 +85,10 @@ export function PillGrips({ width, scale, t }: { width: number; scale: number; t
         <div
           key={edge}
           className={`pill-grip is-${edge}`}
-          title={edge === "bottom" ? t.pillScale : t.pillWidth}
           onPointerDown={start(edge)}
           onPointerMove={move}
-          onPointerUp={end}
-          onPointerCancel={end}
+          onPointerUp={() => void end()}
+          onPointerCancel={() => void end()}
         />
       ))}
     </>

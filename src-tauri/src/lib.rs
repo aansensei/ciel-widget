@@ -1019,9 +1019,18 @@ fn set_pill_size(
     width: u32,
     scale: u32,
     keep_right: Option<bool>,
-    persist: Option<bool>,
 ) -> Result<(), String> {
-    window::set_pill_size(&app, width, scale, keep_right, persist.unwrap_or(true))
+    window::set_pill_size(&app, width, scale, keep_right)
+}
+
+#[tauri::command]
+fn drag_window(app: AppHandle) -> Result<(), String> {
+    window::follow_pointer(&app)
+}
+
+#[tauri::command]
+fn open_pill_drag(app: AppHandle, keep_right: bool) -> Result<(), String> {
+    window::open_pill_drag(&app, keep_right)
 }
 
 #[tauri::command]
@@ -1251,6 +1260,8 @@ pub fn run() {
             set_widget_size,
             set_settings_open,
             set_pill_size,
+            open_pill_drag,
+            drag_window,
             set_section_visible,
             set_quota_tab,
             clear_link_feed,

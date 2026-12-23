@@ -31,3 +31,6 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-notification = "2"
 ureq = { version = "3", default-features = false, features = ["native-tls", "gzip"] }
 url = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }

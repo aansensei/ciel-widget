@@ -35,13 +35,13 @@ export function MiniWidget(props: MiniWidgetProps) {
   const { t, pinned } = props;
   const pinLabel = pinned ? t.unpin : t.pin;
   return (
-    <main className="widget mini" data-theme={props.theme} data-size="mini" data-tauri-drag-region>
+    <main className="widget mini" data-theme={props.theme} data-size="mini" data-window-drag>
       {props.quotas.map((q) => (
         <div
           className={`ring-cell ${q.low ? "low" : ""} ${q.stale ? "is-stale" : ""}`}
           key={q.name}
           title={q.tooltip}
-          data-tauri-drag-region
+          data-window-drag
         >
           <svg viewBox="0 0 56 56" width="52" height="52" aria-hidden="true">
             <circle className="ring-track" cx="28" cy="28" r={RADIUS} />
@@ -64,7 +64,7 @@ export function MiniWidget(props: MiniWidgetProps) {
         </div>
       ))}
 
-      <div className="mini-tools" data-tauri-drag-region>
+      <div className="mini-tools" data-window-drag>
         <div className="quota-tabs" role="tablist" aria-label={t.quotaLeft}>
           {(["hourly", "weekly"] as const).map((tab) => (
             <button
