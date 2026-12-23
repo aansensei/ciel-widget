@@ -332,6 +332,7 @@ export function App() {
     antigravityHook: false,
     autoProjects: true,
     notifyRuns: true,
+    notifyResets: true,
   });
   const [projects, setProjects] = useState<ProjectView[]>([]);
   const [nextState, setNextState] = useState<NextActionResponse>(EMPTY_NEXT);

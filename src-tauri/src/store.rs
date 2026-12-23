@@ -1,3 +1,4 @@
+use crate::resets::PendingReset;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io::Write;
@@ -82,6 +83,9 @@ pub struct AppState {
     pub agent_seen_at: i64,
     /// Windows notification when a run ends.
     pub notify_runs: bool,
+    /// Windows notification when a used quota window resets.
+    pub notify_resets: bool,
+    pub quota_resets: Vec<PendingReset>,
     /// Collapsed bar width in pixels before scaling.
     pub pill_width: u32,
     /// Collapsed bar scale in percent.
@@ -109,6 +113,8 @@ impl Default for AppState {
             auto_projects: true,
             agent_seen_at: 0,
             notify_runs: true,
+            notify_resets: true,
+            quota_resets: Vec::new(),
             pill_width: 256,
             pill_scale: 100,
             scene_motion: true,

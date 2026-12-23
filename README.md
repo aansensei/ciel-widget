@@ -11,6 +11,7 @@ A Windows desktop widget for lazy people: your Canvas deadlines, the work you le
 * **What now?** ranks overdue and near deadlines first, then your most recently edited project, and suggests the AI tool with the most quota left.
 * **AI quota** for Codex, Antigravity and Claude Code. Hourly and weekly tabs with reset times.
 * **Finished runs.** Shows when Claude Code, Codex or Antigravity finish, fail or wait for you.
+* **Quota reset alerts.** A Windows notification when a 5 hour or weekly window of Claude, Codex or Antigravity resets. Ciel has to be running.
 * **Four sizes.** Large, medium or small, where you pick which parts are shown, and a tiny square with only the AI quota rings.
 * **English and Vietnamese**, switchable in Settings.
 * Tray icon, global hotkey, a collapsed bar you resize by dragging its edges or with sliders, always on top, start with Windows, dark and light themes.

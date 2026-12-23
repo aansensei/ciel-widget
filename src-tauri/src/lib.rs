@@ -7,6 +7,7 @@ mod next_action;
 mod outlook;
 mod projects;
 mod quota;
+mod resets;
 mod secrets;
 mod store;
 mod tray;
@@ -55,6 +56,7 @@ pub const EVENT_QUOTAS_CHANGED: &str = "ciel://quotas-changed";
 pub const EVENT_PROJECTS_CHANGED: &str = "ciel://projects-changed";
 pub const EVENT_AGENTS_CHANGED: &str = "ciel://agents-changed";
 const AGENT_POLL_SECS: u64 = 5;
+const RESET_POLL_SECS: u64 = 30;
 const MAX_DISMISSED_AGENTS: usize = 200;
 const MAX_NOTICES_AT_ONCE: usize = 3;
 const REFRESH_INTERVAL_SECS: u64 = 30 * 60;
@@ -895,6 +897,7 @@ pub struct AgentsView {
     antigravity_hook: bool,
     auto_projects: bool,
     notify_runs: bool,
+    notify_resets: bool,
 }
 
 fn agents_view(app: &AppHandle) -> AgentsView {
@@ -902,7 +905,7 @@ fn agents_view(app: &AppHandle) -> AgentsView {
     let events = agents::all_events(&mut store.codex.lock().expect("codex cache poisoned"));
     let state = app.state::<ManagedState>();
 
-    let (dismissed, auto_projects, notify_runs, logged) = {
+    let (dismissed, auto_projects, notify_runs, notify_resets, logged) = {
         let mut data = state.data.lock().expect("state mutex poisoned");
         let data = &mut *data;
         let logged = data.auto_projects
@@ -912,7 +915,7 @@ fn agents_view(app: &AppHandle) -> AgentsView {
                 &mut data.agent_seen_at,
                 projects::accepts_work_folder,
             );
-        (data.dismissed_agents.clone(), data.auto_projects, data.notify_runs, logged)
+        (data.dismissed_agents.clone(), data.auto_projects, data.notify_runs, data.notify_resets, logged)
     };
     if logged {
         let _ = state.save_now();
@@ -925,6 +928,7 @@ fn agents_view(app: &AppHandle) -> AgentsView {
         antigravity_hook: agents::hook_installed(AgentSource::Antigravity),
         auto_projects,
         notify_runs,
+        notify_resets,
     }
 }
 
@@ -942,6 +946,28 @@ fn announce_runs(app: &AppHandle, view: &AgentsView) {
     }
     for event in fresh.into_iter().take(MAX_NOTICES_AT_ONCE) {
         let (title, body) = agents::notice(event);
+        let _ = app.notification().builder().title(title).body(body).show();
+    }
+}
+
+/// Shows a Windows notification when a used quota window resets.
+fn announce_resets(app: &AppHandle) {
+    let quotas = app.state::<QuotaStore>().snapshot();
+    let state = app.state::<ManagedState>();
+    let (due, enabled, changed) = {
+        let mut data = state.data.lock().expect("state mutex poisoned");
+        let before = data.quota_resets.clone();
+        let due = resets::step(&mut data.quota_resets, &quotas, now_millis() / 1000);
+        (due, data.notify_resets, before != data.quota_resets)
+    };
+    if changed {
+        let _ = state.save_now();
+    }
+    if !enabled {
+        return;
+    }
+    for reset in due {
+        let (title, body) = resets::notice(&reset);
         let _ = app.notification().builder().title(title).body(body).show();
     }
 }
@@ -988,6 +1014,17 @@ fn set_notify_runs(
     enabled: bool,
 ) -> Result<AgentsView, String> {
     state.data.lock().expect("state mutex poisoned").notify_runs = enabled;
+    state.save_now()?;
+    Ok(publish_agents(&app))
+}
+
+#[tauri::command]
+fn set_notify_resets(
+    app: AppHandle,
+    state: tauri::State<'_, ManagedState>,
+    enabled: bool,
+) -> Result<AgentsView, String> {
+    state.data.lock().expect("state mutex poisoned").notify_resets = enabled;
     state.save_now()?;
     Ok(publish_agents(&app))
 }
@@ -1240,6 +1277,13 @@ pub fn run() {
                 std::thread::sleep(Duration::from_secs(AGENT_POLL_SECS));
             });
 
+            // Watch for quota windows reaching their reset time.
+            let reset_handle = app.handle().clone();
+            std::thread::spawn(move || loop {
+                announce_resets(&reset_handle);
+                std::thread::sleep(Duration::from_secs(RESET_POLL_SECS));
+            });
+
             // Background Quota refresh on startup and every 10 minutes.
             let quota_handle = app.handle().clone();
             std::thread::spawn(move || loop {
@@ -1269,6 +1313,7 @@ pub fn run() {
             dismiss_agents,
             set_auto_projects,
             set_notify_runs,
+            set_notify_resets,
             set_widget_size,
             set_settings_open,
             set_pill_size,
