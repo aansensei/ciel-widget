@@ -281,7 +281,9 @@ pub fn toggle_visibility(app: &AppHandle) {
         return;
     };
     let visible = window.is_visible().unwrap_or(false);
-    if visible {
+    // A desktop widget buried under apps comes forward instead of hiding.
+    let buried = crate::layer::on_desktop(app) && crate::layer::covered(&window);
+    if visible && !buried {
         hide_and_flush(app, &window);
     } else {
         show_and_focus(&window);
@@ -291,6 +293,7 @@ pub fn toggle_visibility(app: &AppHandle) {
 pub fn show_and_focus(window: &WebviewWindow) {
     let _ = window.show();
     let _ = window.unminimize();
+    crate::layer::summon(window);
     let _ = window.set_focus();
 }
 
@@ -324,15 +327,11 @@ pub fn capture_current_position(window: &WebviewWindow, state: &ManagedState) {
 
 pub fn set_pinned(app: &AppHandle, pinned: bool) -> Result<bool, String> {
     let state = app.state::<ManagedState>();
-    if let Some(window) = main_window(app) {
-        window
-            .set_always_on_top(pinned)
-            .map_err(|e| format!("{}: {e}", crate::lang::tr("Không đổi được chế độ ghim", "Could not change always on top")))?;
-    }
     {
         let mut data = state.data.lock().expect("state mutex poisoned");
         data.pinned = pinned;
     }
+    crate::layer::apply(app);
     state.save_now()?;
     crate::tray::sync_pin_item(app, pinned);
     emit_state(app);

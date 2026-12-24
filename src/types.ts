@@ -24,6 +24,7 @@ export interface AppSnapshot {
   pillWidth: number;
   pillScale: number;
   sceneMotion: boolean;
+  desktopLayer: boolean;
 }
 
 export type WidgetSize = "large" | "medium" | "small" | "mini";

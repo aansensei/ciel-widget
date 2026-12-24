@@ -1,5 +1,6 @@
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, Moon, RefreshCw, Sun, Trash2 } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
 import type { AgentsView, AppSnapshot, DeadlinesView, GcalView, ThemeMode } from "../types";
 import { AgentAlertsForm } from "./AgentAlertsForm";
 import { WidgetLayoutForm } from "./WidgetLayoutForm";
@@ -235,6 +236,23 @@ export function SettingsView({
                   aria-label={t.pin}
                   className={`switch ${snapshot.pinned ? "is-on" : ""}`}
                   onClick={onTogglePin}
+                />
+              </div>
+
+              <div className="toggle-row">
+                <div className="t">
+                  <p>{t.desktopLayer}</p>
+                  <small>{t.desktopLayerHint}</small>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={snapshot.desktopLayer}
+                  aria-label={t.desktopLayer}
+                  className={`switch ${snapshot.desktopLayer ? "is-on" : ""}`}
+                  onClick={() =>
+                    void invoke("set_desktop_layer", { enabled: !snapshot.desktopLayer })
+                  }
                 />
               </div>
 

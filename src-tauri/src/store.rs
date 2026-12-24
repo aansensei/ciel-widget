@@ -92,6 +92,8 @@ pub struct AppState {
     pub pill_scale: u32,
     /// The sky behind the header moves.
     pub scene_motion: bool,
+    /// An unpinned widget stays behind every app window.
+    pub desktop_layer: bool,
 }
 
 impl Default for AppState {
@@ -118,6 +120,7 @@ impl Default for AppState {
             pill_width: 256,
             pill_scale: 100,
             scene_motion: true,
+            desktop_layer: true,
         }
     }
 }
@@ -139,6 +142,7 @@ pub struct AppSnapshot {
     pub pill_width: u32,
     pub pill_scale: u32,
     pub scene_motion: bool,
+    pub desktop_layer: bool,
 }
 
 pub struct ManagedState {
@@ -180,6 +184,7 @@ impl ManagedState {
             pill_width: state.pill_width,
             pill_scale: state.pill_scale,
             scene_motion: state.scene_motion,
+            desktop_layer: state.desktop_layer,
         }
     }
 

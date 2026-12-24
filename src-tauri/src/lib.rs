@@ -2,6 +2,7 @@ mod agents;
 mod gcal;
 mod hotkey;
 mod ics;
+mod layer;
 mod lang;
 mod next_action;
 mod outlook;
@@ -1063,6 +1064,19 @@ fn set_scene_motion(
 }
 
 #[tauri::command]
+fn set_desktop_layer(
+    app: AppHandle,
+    state: tauri::State<'_, ManagedState>,
+    enabled: bool,
+) -> Result<(), String> {
+    state.data.lock().expect("state mutex poisoned").desktop_layer = enabled;
+    state.save_now()?;
+    layer::apply(&app);
+    window::emit_state(&app);
+    Ok(())
+}
+
+#[tauri::command]
 fn set_pill_size(
     app: AppHandle,
     width: u32,
@@ -1192,8 +1206,9 @@ pub fn run() {
             app.manage(AgentStore::default());
 
             if let Some(win) = window::main_window(app.handle()) {
-                let _ = win.set_always_on_top(pinned);
                 window::apply_window_geometry(&win, collapsed, saved_pos);
+                layer::watch(app.handle());
+                layer::apply(app.handle());
 
                 let handle = app.handle().clone();
                 win.on_window_event(move |event| match event {
@@ -1318,6 +1333,7 @@ pub fn run() {
             set_settings_open,
             set_pill_size,
             set_scene_motion,
+            set_desktop_layer,
             open_pill_drag,
             drag_window,
             set_section_visible,

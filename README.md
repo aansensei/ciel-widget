@@ -18,6 +18,8 @@ A Windows desktop widget for lazy people: your Canvas deadlines, the work you le
 
 The default hotkey is `Ctrl+Alt+Space`. If another app already owns it, Ciel falls back to `Ctrl+Alt+C` and shows the active one on the main screen.
 
+An unpinned widget lives on the desktop, behind your apps, and stays there when you show the desktop. The hotkey or tray icon brings it to the front until you click elsewhere. Turn this off in **Settings > General** to get an ordinary window.
+
 The animated background has its own switch in **Settings > Display**. It only draws on the expanded widget, so collapsing Ciel stops it too.
 
 ## Install
